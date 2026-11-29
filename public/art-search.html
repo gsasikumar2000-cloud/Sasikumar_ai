@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SASIKUMAR AI - Art Search</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px;font-family:Arial,sans-serif;background:linear-gradient(135deg,#eff6ff,#fef3c7,#dcfce7);color:#172554}
+.wrap{max-width:850px;margin:auto}
+header{text-align:center;padding:18px 8px}
+h1{font-size:25px;margin:5px}
+.sub{font-size:13px;color:#475569}
+.panel{background:#fff;padding:16px;border-radius:15px;box-shadow:0 4px 18px #00000012}
+.search{display:flex;gap:8px;flex-wrap:wrap}
+input{flex:1;min-width:180px;padding:13px;border:1px solid #cbd5e1;border-radius:9px;font-size:16px}
+button{border:0;border-radius:9px;background:#0d9488;color:white;padding:13px 20px;font-weight:bold;font-size:14px}
+button:disabled{opacity:.6}
+#status{padding:12px;text-align:center;font-size:13px;color:#475569}
+#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.art{background:white;border-radius:12px;overflow:hidden;box-shadow:0 3px 12px #00000012}
+.art img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#e2e8f0}
+.art h3{font-size:13px;padding:10px;margin:0;overflow-wrap:anywhere}
+footer{text-align:center;font-size:12px;padding:22px;color:#475569}
+a{color:#0f766e}
+@media(min-width:650px){#results{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>🎨 SASIKUMAR AI ART SEARCH</h1>
+<div class="sub">உலகம் முழுவதும் கலைப்படைப்புகளைத் தேடுங்கள்</div>
+</header>
+<section class="panel">
+<form class="search" id="searchForm">
+<input id="query" type="search" maxlength="150" placeholder="Search art... e.g. temple sculpture" required>
+<button id="searchBtn" type="submit">🔎 SEARCH</button>
+</form>
+<div id="status" role="status">Search artworks to get started.</div>
+<div id="results"></div>
+</section>
+<footer>
+Powered by <a href="https://artsearch.io/" target="_blank" rel="noopener noreferrer">Art Search API</a>
+<br><a href="/">← Back to SASIKUMAR AI Home</a>
+</footer>
+</div>
+<script>
+const form=document.getElementById('searchForm');
+const query=document.getElementById('query');
+const statusBox=document.getElementById('status');
+const results=document.getElementById('results');
+const button=document.getElementById('searchBtn');
+
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const q=query.value.trim();
+ if(!q)return;
+ button.disabled=true;
+ results.replaceChildren();
+ statusBox.textContent='⏳ Searching artworks...';
+ try{
+  const response=await fetch('/api/art-search?q='+encodeURIComponent(q)+'&number=12');
+  const data=await response.json();
+  if(!response.ok||!data.ok)throw new Error(data.error||'Search failed');
+  const artworks=Array.isArray(data.artworks)?data.artworks:[];
+  if(!artworks.length){statusBox.textContent='இந்தத் தேடலுக்கு படைப்புகள் கிடைக்கவில்லை.';return;}
+  statusBox.textContent='✅ '+artworks.length+' artworks found • Available: '+data.available;
+  for(const artwork of artworks){
+   const card=document.createElement('article');
+   card.className='art';
+   const img=document.createElement('img');
+   img.loading='lazy';
+   img.alt=artwork.title||'Artwork';
+   img.src=artwork.image||'';
+   img.onerror=()=>{img.style.display='none'};
+   const title=document.createElement('h3');
+   title.textContent=artwork.title||'Untitled Artwork';
+   card.append(img,title);
+   results.append(card);
+  }
+ }catch(error){
+  statusBox.textContent='⚠️ '+error.message;
+ }finally{
+  button.disabled=false;
+ }
+});
+</script>
+</body>
+</html>

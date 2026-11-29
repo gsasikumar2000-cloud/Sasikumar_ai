@@ -15562,6 +15562,50 @@ app.get("/api/youtube/share", (req, res) => {
 });
 
 
+// SK_ART_SEARCH_API_V1
+app.get("/api/art-search", async (req, res) => {
+  try {
+    const key = process.env.ARTSEARCH_API_KEY;
+    if (!key) return res.status(503).json({ ok: false, error: "Art Search API key is not configured" });
+
+    const q = String(req.query.q || "").trim().slice(0, 150);
+    if (!q) return res.status(400).json({ ok: false, error: "Search query required" });
+
+    const number = Math.min(20, Math.max(1, Number(req.query.number) || 10));
+    const url = new URL("https://api.artsearch.io/artworks");
+    url.searchParams.set("query", q);
+    url.searchParams.set("number", String(number));
+    const upstream = await fetch(url, {
+      headers: { "x-api-key": key },
+      signal: AbortSignal.timeout(15000)
+    });
+    const data = await upstream.json().catch(() => ({}));
+    res.set("Cache-Control", "no-store");
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({
+        ok: false,
+        error: upstream.status === 401 || upstream.status === 403
+          ? "Art Search API authentication failed"
+          : "Art Search service temporarily unavailable"
+      });
+    }
+    res.json({
+      ok: true,
+      available: data.available || 0,
+      number: data.number || number,
+      artworks: Array.isArray(data.artworks) ? data.artworks : []
+    });
+  } catch (err) {
+    console.error("[Art Search]", err.message);
+    res.status(502).json({
+      ok: false,
+      error: err.name === "TimeoutError" ? "Art Search request timed out" : "Art Search service temporarily unavailable"
+    });
+  }
+});
+
+// END SK_ART_SEARCH_API_V1
+
 // SK_MEME_ENGINE_V1
 let skTamilMemeCache = { expires: 0, items: [] };
 
