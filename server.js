@@ -264,6 +264,7 @@ const WELCOME_MENU = `🤖 SASIKUMAR AI — MAIN MENU
 39. 🚀 Executive AI Prompt Center
 40. 📚 Book Search — Google Books
 
+41. 😂 Safe Daily Joke — JokeAPI
 0. 🏠 Main Menu
 
 Any language-la unga question-ai type pannalaam.
@@ -1492,6 +1493,35 @@ ${lines.join('\n\n')}
 }
 // END SK_WHATSAPP_GOOGLE_BOOKS_V1
 
+// SK_JOKE_API_SAFE_REPLY_V1
+async function getSafeDailyJokeReply() {
+  try {
+    const url = 'https://v2.jokeapi.dev/joke/Any?safe-mode&blacklistFlags=nsfw,religious,political,racist,sexist,explicit';
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new Error('JokeAPI HTTP ' + response.status);
+
+    const data = await response.json();
+    const flags = data.flags || {};
+    const blocked = ['nsfw', 'religious', 'political', 'racist', 'sexist', 'explicit'];
+    if (data.error !== false || data.safe !== true || blocked.some(flag => flags[flag] !== false)) {
+      throw new Error('JokeAPI returned an unsafe or invalid joke');
+    }
+
+    const joke = data.type === 'single'
+      ? String(data.joke || '').trim()
+      : data.type === 'twopart'
+        ? [data.setup, data.delivery].map(value => String(value || '').trim()).filter(Boolean).join('\n')
+        : '';
+
+    if (!joke) throw new Error('JokeAPI joke content missing');
+    return '😂 SASIKUMAR AI — SAFE DAILY JOKE\n\n' + joke + '\n\n🌐 JokeAPI • Safe Mode ON';
+  } catch (error) {
+    console.warn('[JokeAPI]', error.message);
+    return '😂 இன்றைய ஜோக் தற்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.';
+  }
+}
+// END SK_JOKE_API_SAFE_REPLY_V1
+
 function getMenuReply(num){const fn=MENU_REPLIES[num];return fn?fn():null;}
 
 function getWhatsAppEMIReply(message) {
@@ -1659,15 +1689,30 @@ app.get('/api/klipy/memes', async (req, res) => {
 });
 // END SK_KLIPY_MEME_API_V1
 
-app.get('/api/status',(req,res)=>{res.json({status:'WHATSAPP MENU 39 OPTIONS LOCAL OK',version:'7.4 Menu',options:39,time:new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})});});
+app.get('/api/status',(req,res)=>{res.json({status:'WHATSAPP MENU 41 OPTIONS LOCAL OK',version:'7.5 Menu',options:41,time:new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})});});
 app.get('/api/whatsapp/menu',(req,res)=>{
   res.set('Cache-Control','no-store');
   res.json({
-    welcome: '🤖 SASIKUMAR AI — 39 Services',
-    total: 39,
+    welcome: '🤖 SASIKUMAR AI — 41 Services',
+    total: 41,
     menuImage: 'https://sasikumar-ai-9wdq.onrender.com/assets/whatsapp-menu.png'
   });
 });
+app.get('/api/daily-joke', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const answer = await getSafeDailyJokeReply();
+    return res.json({ ok: true, answer });
+  } catch (error) {
+    console.error('[Daily Joke API]', error.message);
+    return res.status(503).json({
+      ok: false,
+      answer: '😂 இன்றைய ஜோக் தற்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து முயற்சிக்கவும்.'
+    });
+  }
+});
+// END SK_DAILY_JOKE_API_V1
+
 app.get('/api/gold', async (req,res)=>{try{const d=await skGetLiveGoldRates();res.set('Cache-Control','no-store');res.json({'24k_per_g':d.rates['24K'],'22k_per_g':d.rates['22K'],rates:d.rates,source:d.source,fallbackUsed:d.fallbackUsed,updatedAt:d.updatedAt,note:d.note});}catch(e){console.error('[Gold API] Request failed:',e.message);res.status(503).json({ok:false,error:'Live Gold Rate temporarily unavailable.'});}});
 
 // SASIKUMAR AI - Open-Meteo Weather API
@@ -2527,9 +2572,13 @@ app.post('/api/ai-reply', async (req,res)=>{
       return res.json({answer:WELCOME_MENU,api:'Welcome Menu'});
     }
 
-    const direct = q.match(/^\s*(3[0-8]|[12][0-9]|[1-9])\s*$/);
+    const direct = q.match(/^\s*(41|40|3[0-9]|[12][0-9]|[1-9])\s*$/);
     if (direct) {
       const num = direct[1];
+      if (num === '41') {
+        const reply = await getSafeDailyJokeReply();
+        return res.json({answer:reply,api:'JokeAPI',option:num});
+      }
       const reply = getMenuReply(num);
       if (reply) {
         return res.json({answer:reply,api:`Option ${num}`,option:num});
@@ -7307,7 +7356,7 @@ if (msmeVerifyStart || msmeVerifyAwaiting) {
   reply = await getWhatsAppBooksReply(booksMatch?.[1] || '');
 } else if (!isWelcome) {
   const executivePromptMatch = trimmed.match(/^39\s+(\d{1,2})$/);
-  const num = trimmed.match(/^\s*(40|3[0-9]|[12][0-9]|[0-9])\s*$/);
+  const num = trimmed.match(/^\s*(41|40|3[0-9]|[12][0-9]|[0-9])\s*$/);
 
   if (executivePromptMatch) {
     const executivePrompts = {
@@ -7363,7 +7412,11 @@ if (msmeVerifyStart || msmeVerifyAwaiting) {
       }
     }
   } else if (num) {
-    if (num[1] === '38') {
+    if (num[1] === '41') {
+      SK_WA_LAW_SESSIONS.delete(String(from));
+      autoPosterForContent = false;
+      reply = await getSafeDailyJokeReply();
+    } else if (num[1] === '38') {
       SK_WA_LAW_SESSIONS.set(String(from), { updatedAt: Date.now() });
       reply = getMenuReply('38') || WELCOME_MENU;
     } else {
@@ -8427,7 +8480,7 @@ if (mp3SearchRequested) {
   '🔊 Voice Output — Coming Soon',
   '⌨️ Type your question directly in WhatsApp.',
   '',
-  '📋 All 39 Services menu in the next message.',
+  '📋 All 41 Services menu in the next message.',
   '',
   '🌐 Website: https://sasikumar-ai-9wdq.onrender.com',
   '📅 தேதி: ' + date,
@@ -8448,7 +8501,7 @@ if (mp3SearchRequested) {
 
         const menuCaption = [
   '🤖 SASIKUMAR AI — COMPLETE MENU',
-  '📋 All 39 Services',
+  '📋 All 41 Services',
   "1. AI Assistant",
   "2. Live Gold & Silver Rate",
   "3. Gold Loan / EMI Calculator",
@@ -8488,9 +8541,8 @@ if (mp3SearchRequested) {
   "37. 🔐 BIS HUID Verification — Meon API",
   "38. ⚖️ Indian Law Expert",
   "39. 🚀 Executive AI Prompt Center",
-
-
-
+  "40. 📚 Book Search — Google Books",
+  "41. 😂 Safe Daily Joke — JokeAPI",
 ].join('\n');
 
         await sendWA({
@@ -16744,4 +16796,4 @@ app.post('/api/brain/ask', auth.optionalAuth, async (req, res) => {
 
 // END SK_CENTRAL_BRAIN_V2_1
 
-app.listen(PORT,()=>console.log(`🤖 39 OPTIONS WHATSAPP MENU http://localhost:${PORT} - OK`));
+app.listen(PORT,()=>console.log(`🤖 41 OPTIONS WHATSAPP MENU http://localhost:${PORT} - OK`));

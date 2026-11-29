@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SASIKUMAR AI - Safe Daily Joke</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:linear-gradient(135deg,#e0f2fe,#fef3c7,#dcfce7);font-family:Arial,sans-serif;color:#1e293b;min-height:100vh}
+main{max-width:520px;margin:25px auto;background:#fff;border-radius:20px;padding:22px;box-shadow:0 8px 28px #64748b30;text-align:center}
+.logo{width:90px;height:90px;object-fit:contain}
+h1{font-size:23px;color:#075985;margin:12px 0}
+.sub{font-size:14px;color:#475569;line-height:1.7}
+.joke{margin:22px 0;padding:22px 16px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:15px;font-size:18px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;min-height:120px}
+button{border:0;border-radius:12px;background:#0d9488;color:white;padding:13px 24px;font-size:16px;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.6}
+.note{font-size:12px;color:#64748b;line-height:1.6;margin-top:18px}
+a{color:#0369a1;text-decoration:none;font-weight:bold}
+</style>
+</head>
+<body>
+<main>
+<img class="logo" src="/assets/sasikumar-ai-logo.png" alt="SASIKUMAR AI Logo">
+<h1>😂 Safe Daily Joke</h1>
+<div class="sub">தினமும் ஒரு பாதுகாப்பான ஜோக்!<br>புதிய ஜோக் பெற கீழே உள்ள பொத்தானை அழுத்துங்கள்.</div>
+<div class="joke" id="joke">😂 உங்கள் தினசரி ஜோக் இங்கே வரும்!</div>
+<button id="newJoke" type="button">😂 புதிய ஜோக்</button>
+<div class="note">JokeAPI Safe Mode • தீங்கு விளைவிக்கும் உள்ளடக்கங்கள் வடிகட்டப்படும்.<br>குறிப்பு: JokeAPI-யில் தமிழ் மொழி ஆதரவு இல்லை; ஜோக் ஆங்கிலத்தில் வரலாம்.</div>
+<p><a href="/">🏠 SASIKUMAR AI முகப்புக்குத் திரும்பு</a></p>
+</main>
+<script>
+const jokeEl=document.getElementById('joke');
+const button=document.getElementById('newJoke');
+async function loadJoke(){
+  button.disabled=true;
+  button.textContent='⏳ ஜோக் வருகிறது...';
+  jokeEl.textContent='தயவுசெய்து காத்திருக்கவும்...';
+  try{
+    const response=await fetch('/api/daily-joke',{cache:'no-store'});
+    if(!response.ok) throw new Error('HTTP '+response.status);
+    const data=await response.json();
+    if(!data.answer) throw new Error('Joke unavailable');
+    jokeEl.textContent=data.answer;
+  }catch(error){
+    jokeEl.textContent='😂 இன்றைய ஜோக் தற்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.';
+  }finally{
+    button.disabled=false;
+    button.textContent='😂 புதிய ஜோக்';
+  }
+}
+button.addEventListener('click',loadJoke);
+</script>
+</body>
+</html>
