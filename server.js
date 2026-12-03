@@ -11432,6 +11432,17 @@ app.get('/api/maps/directions', async (req, res) => {
 // END SASIKUMAR AI MAPS API V1
 
 
+app.get('/api/vapi/public-config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const publicKey = process.env.VAPI_PUBLIC_KEY || '';
+  if (!publicKey) return res.status(503).json({ ok: false, error: 'Vapi Public Key is not configured.' });
+  return res.json({
+    ok: true,
+    publicKey,
+    assistantId: 'a2610ca0-5cbf-4704-a63f-87dbe42b8216'
+  });
+});
+
 app.use(express.static(publicPath));
 
 // SK_JOB_REGISTRATION_API_V1
