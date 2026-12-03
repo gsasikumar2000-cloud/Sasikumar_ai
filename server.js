@@ -84,6 +84,89 @@ function skMemoryUserKey(channel, rawId) {
   return null;
 }
 
+
+// SK_UNIVERSAL_HISTORY_CORE_V1
+let skUniversalHistoryTableReady = null;
+
+async function skEnsureUniversalHistoryTable() {
+  if (!jobDbPool) return false;
+  if (!skUniversalHistoryTableReady) {
+    skUniversalHistoryTableReady = jobDbPool.query(`
+      CREATE TABLE IF NOT EXISTS public.sk_universal_history (
+        id BIGSERIAL PRIMARY KEY,
+        event_id TEXT,
+        service TEXT NOT NULL,
+        agent_id TEXT,
+        source TEXT,
+        direction TEXT NOT NULL CHECK (direction IN ('in', 'out', 'event')),
+        user_key TEXT,
+        session_id TEXT,
+        external_id TEXT,
+        content TEXT,
+        status TEXT,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS sk_universal_history_event_id_uq
+        ON public.sk_universal_history (event_id)
+        WHERE event_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS sk_universal_history_service_created
+        ON public.sk_universal_history (service, created_at DESC);
+      CREATE INDEX IF NOT EXISTS sk_universal_history_user_created
+        ON public.sk_universal_history (user_key, created_at DESC);
+    `).then(() => true).catch(error => {
+      skUniversalHistoryTableReady = null;
+      console.error('[Universal History] Table setup failed:', error.message);
+      return false;
+    });
+  }
+  return skUniversalHistoryTableReady;
+}
+
+function skUniversalHistoryUserKey(rawId) {
+  const value = String(rawId || '').trim();
+  const secret = process.env.UNIVERSAL_HISTORY_SECRET || process.env.CONVERSATION_MEMORY_SECRET;
+  if (!value || !secret) return null;
+  return createHmac('sha256', secret).update(value).digest('hex');
+}
+
+async function skWriteUniversalHistory(entry = {}) {
+  try {
+    if (!await skEnsureUniversalHistoryTable()) return false;
+
+    const service = String(entry.service || 'unknown').trim().toLowerCase().slice(0, 40);
+    const direction = ['in', 'out', 'event'].includes(entry.direction) ? entry.direction : 'event';
+    const eventId = entry.eventId ? String(entry.eventId).slice(0, 200) : null;
+    const metadata = entry.metadata && typeof entry.metadata === 'object' && !Array.isArray(entry.metadata)
+      ? entry.metadata : {};
+    const metadataJson = JSON.stringify(metadata);
+    const safeMetadata = metadataJson.length <= 12000 ? metadataJson : '{}';
+
+    await jobDbPool.query(
+      `INSERT INTO public.sk_universal_history
+       (event_id, service, agent_id, source, direction, user_key, session_id, external_id, content, status, metadata)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+       ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING`,
+      [
+        eventId, service || 'unknown',
+        entry.agentId ? String(entry.agentId).slice(0, 80) : null,
+        entry.source ? String(entry.source).slice(0, 40) : null,
+        direction, entry.userKey || null,
+        entry.sessionId ? String(entry.sessionId).slice(0, 160) : null,
+        entry.externalId ? String(entry.externalId).slice(0, 200) : null,
+        entry.content ? String(entry.content).slice(0, 8000) : null,
+        entry.status ? String(entry.status).slice(0, 80) : null,
+        safeMetadata
+      ]
+    );
+    return true;
+  } catch (error) {
+    console.error('[Universal History] Write failed:', error.message);
+    return false;
+  }
+}
+// END SK_UNIVERSAL_HISTORY_CORE_V1
+
 function skExtractExactKuralNumber(message) {
   const text = String(message || '');
   if (!/(?:திருக்குறள்|குறள்|thirukkural|kural)/i.test(text)) return null;
@@ -2143,6 +2226,42 @@ app.post('/api/chat', async (req, res) => {
     const safeChatReply = (value) => medicalMode ? skMedicalFilterReply(value) : value;
     const attachment = req.body?.attachment;
 
+    // SK_WEBSITE_CHAT_HISTORY_CAPTURE_V1
+    const skCaptureWebsiteChatHistory = (reply) => {
+      if (
+        process.env.UNIVERSAL_HISTORY_ENABLED !== 'true' ||
+        medicalMode || attachment || !message ||
+        typeof reply !== 'string' || !reply.trim()
+      ) return;
+
+      const eventId = `website-chat:${Date.now()}:${process.pid}:${Math.random().toString(36).slice(2, 12)}`;
+      const metadata = { category: category.slice(0, 60) };
+
+      void skWriteUniversalHistory({
+        eventId: `${eventId}:in`,
+        service: 'website',
+        agentId: 'website-ai',
+        source: 'api-chat',
+        direction: 'in',
+        content: message.slice(0, 8000),
+        status: 'received',
+        metadata
+      });
+
+      void skWriteUniversalHistory({
+        eventId: `${eventId}:out`,
+        service: 'website',
+        agentId: 'website-ai',
+        source: 'api-chat',
+        direction: 'out',
+        content: reply.slice(0, 8000),
+        status: 'sent',
+        metadata
+      });
+    };
+    // END SK_WEBSITE_CHAT_HISTORY_CAPTURE_V1
+
+
     if (!message && !attachment) {
       return res.status(400).json({
         reply: 'தயவுசெய்து உங்கள் கேள்வியை உள்ளிடுங்கள்.',
@@ -2393,6 +2512,7 @@ app.post('/api/chat', async (req, res) => {
       const fallbackResult = await getSasikumarTextFallbackReply(userMessage, category, '', true);
       if (fallbackResult?.reply) {
         const finalReply = safeChatReply(fallbackResult.reply);
+          skCaptureWebsiteChatHistory(finalReply);
         return res.json({
           reply: finalReply,
           answer: finalReply,
@@ -2469,6 +2589,7 @@ app.post('/api/chat', async (req, res) => {
         const fallbackResult = await getSasikumarTextFallbackReply(userMessage, category, '', true);
         if (fallbackResult?.reply) {
           const finalReply = safeChatReply(fallbackResult.reply);
+          skCaptureWebsiteChatHistory(finalReply);
           return res.json({
             reply: finalReply,
             answer: finalReply,
@@ -2488,6 +2609,7 @@ app.post('/api/chat', async (req, res) => {
         const fallbackResult = await getSasikumarTextFallbackReply(userMessage, category, '', true);
         if (fallbackResult?.reply) {
           const finalReply = safeChatReply(fallbackResult.reply);
+          skCaptureWebsiteChatHistory(finalReply);
           return res.json({
             reply: finalReply,
             answer: finalReply,
@@ -2522,6 +2644,7 @@ app.post('/api/chat', async (req, res) => {
         const fallbackResult = await getSasikumarTextFallbackReply(userMessage, category, '', true);
         if (fallbackResult?.reply) {
           const finalReply = safeChatReply(fallbackResult.reply);
+          skCaptureWebsiteChatHistory(finalReply);
           return res.json({
             reply: finalReply,
             answer: finalReply,
@@ -2542,6 +2665,7 @@ app.post('/api/chat', async (req, res) => {
           .join('\n')
       : '';
     const finalReply = safeChatReply(reply) + sourceFooter;
+    skCaptureWebsiteChatHistory(finalReply);
     return res.json({
       reply: finalReply,
       answer: finalReply,
@@ -14000,6 +14124,65 @@ app.get('/api/admin/maintenance', auth.requireAdmin, (req, res) => {
 });
 
 
+
+
+// SK_UNIVERSAL_HISTORY_ADMIN_API_V1
+app.get('/api/admin/universal-history', auth.requireAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    if (!jobDbPool) {
+      return res.status(503).json({ ok: false, message: 'Database is not configured.' });
+    }
+    if (!await skEnsureUniversalHistoryTable()) {
+      return res.status(503).json({ ok: false, message: 'History database is unavailable.' });
+    }
+
+    const page = Math.max(1, Math.min(100000, Number.parseInt(req.query.page, 10) || 1));
+    const limit = Math.max(1, Math.min(100, Number.parseInt(req.query.limit, 10) || 25));
+    const service = String(req.query.service || '').trim().toLowerCase().slice(0, 40) || null;
+    const direction = ['in', 'out', 'event'].includes(req.query.direction)
+      ? req.query.direction : null;
+    const search = String(req.query.q || '').trim().slice(0, 200) || null;
+    const pattern = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : null;
+    const filters = [service, direction, pattern];
+
+    const where = `
+      WHERE ($1::text IS NULL OR service = $1)
+        AND ($2::text IS NULL OR direction = $2)
+        AND ($3::text IS NULL OR
+          content ILIKE $3 ESCAPE '\\' OR
+          service ILIKE $3 ESCAPE '\\' OR
+          agent_id ILIKE $3 ESCAPE '\\' OR
+          source ILIKE $3 ESCAPE '\\' OR
+          status ILIKE $3 ESCAPE '\\')
+    `;
+
+    const countResult = await jobDbPool.query(
+      `SELECT COUNT(*)::int AS total FROM public.sk_universal_history ${where}`,
+      filters
+    );
+    const result = await jobDbPool.query(
+      `SELECT id, event_id, service, agent_id, source, direction,
+              user_key, session_id, external_id, content, status, metadata, created_at
+       FROM public.sk_universal_history ${where}
+       ORDER BY created_at DESC, id DESC
+       LIMIT $4 OFFSET $5`,
+      [...filters, limit, (page - 1) * limit]
+    );
+
+    return res.json({
+      ok: true,
+      page,
+      limit,
+      total: countResult.rows[0]?.total || 0,
+      records: result.rows
+    });
+  } catch (error) {
+    console.error('[Universal History API] Read failed:', error.message);
+    return res.status(500).json({ ok: false, message: 'Unable to load history.' });
+  }
+});
+// END SK_UNIVERSAL_HISTORY_ADMIN_API_V1
 
 // SK_WHATSAPP_LIVE_MSME_DATA_V1
 const SK_MSME_DISTRICTS = [

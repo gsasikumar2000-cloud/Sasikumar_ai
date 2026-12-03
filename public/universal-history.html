@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SASIKUMAR AI — Universal History</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#172033;font:15px Arial,sans-serif}
+header{background:#fff;padding:18px;border-bottom:1px solid #dce3ed}
+main{max-width:1100px;margin:22px auto;padding:0 14px}
+h1{font-size:22px;margin:0 0 6px}.muted{color:#64748b;font-size:13px}
+.panel{background:#fff;border:1px solid #e1e7ef;border-radius:12px;padding:15px;margin-bottom:14px}
+.controls{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:9px}
+input,select,button{min-height:42px;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#172033;font-size:14px}
+button{background:#1769aa;color:white;border:0;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.status{margin:12px 0;color:#475569;font-size:13px}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:760px}
+th,td{text-align:left;padding:11px 9px;border-bottom:1px solid #e8edf3;vertical-align:top;font-size:13px}
+th{color:#526174;background:#f8fafc}td.content{white-space:pre-wrap;overflow-wrap:anywhere;max-width:420px}
+.pill{display:inline-block;background:#e8f1fb;padding:4px 8px;border-radius:20px}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}
+.error{color:#b42318}.empty{text-align:center;color:#64748b;padding:25px}
+@media(max-width:650px){.controls{grid-template-columns:1fr 1fr}.controls input{grid-column:1/-1}.pager{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🗂️ SASIKUMAR AI — Universal History</h1>
+  <div class="muted">Website · WhatsApp · Telegram · Voice · SMS · Executive AI</div>
+</header>
+<main>
+  <section class="panel">
+    <div class="controls">
+      <input id="q" type="search" placeholder="Search messages, service, status...">
+      <select id="service">
+        <option value="">All services</option>
+        <option value="website">Website</option>
+        <option value="whatsapp">WhatsApp</option>
+        <option value="telegram">Telegram</option>
+        <option value="voice">Voice AI</option>
+        <option value="sms">SMS</option>
+        <option value="executive-ai">Executive AI</option>
+        <option value="central-brain">Central Brain</option>
+      </select>
+      <select id="direction">
+        <option value="">All directions</option>
+        <option value="in">Incoming</option>
+        <option value="out">Outgoing</option>
+        <option value="event">Events</option>
+      </select>
+      <button id="refresh">Refresh</button>
+    </div>
+    <div id="status" class="status" role="status">Login with an Admin account to load history.</div>
+  </section>
+  <section class="panel">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date / Time</th><th>Service</th><th>Direction</th><th>Content</th><th>Status</th><th>Agent</th></tr></thead>
+        <tbody id="records"><tr><td colspan="6" class="empty">No records loaded</td></tr></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button id="prev">Previous</button>
+      <span id="pageInfo" class="muted">Page 1</span>
+      <button id="next">Next</button>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let page = 1, total = 0, busy = false;
+const limit = 25;
+
+function cell(value) {
+  const td = document.createElement('td');
+  td.textContent = value == null || value === '' ? '—' : String(value);
+  return td;
+}
+function showStatus(message, error=false) {
+  $('status').textContent = message;
+  $('status').className = error ? 'status error' : 'status';
+}
+async function loadHistory() {
+  if (busy) return;
+  busy = true;
+  $('refresh').disabled = true;
+  showStatus('Loading history...');
+  const params = new URLSearchParams({page:String(page),limit:String(limit)});
+  if ($('q').value.trim()) params.set('q',$('q').value.trim());
+  if ($('service').value) params.set('service',$('service').value);
+  if ($('direction').value) params.set('direction',$('direction').value);
+  try {
+    const response = await fetch('/api/admin/universal-history?' + params.toString(), {
+      credentials:'same-origin', cache:'no-store'
+    });
+    const data = await response.json().catch(()=>({}));
+    if (!response.ok || !data.ok) {
+      throw new Error(data.message || (response.status === 401 || response.status === 403
+        ? 'Admin login required.' : 'History could not be loaded.'));
+    }
+    total = Number(data.total || 0);
+    const body = $('records');
+    body.replaceChildren();
+    for (const item of (data.records || [])) {
+      const tr = document.createElement('tr');
+      const date = item.created_at ? new Date(item.created_at).toLocaleString() : '—';
+      tr.append(cell(date),cell(item.service));
+      const dir = cell(item.direction);
+      const pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = item.direction || 'event';
+      dir.replaceChildren(pill);
+      tr.append(dir);
+      const content = cell(item.content);
+      content.className = 'content';
+      tr.append(content,cell(item.status),cell(item.agent_id));
+      body.append(tr);
+    }
+    if (!body.children.length) {
+      const tr = document.createElement('tr');
+      const td = cell('No history records found.');
+      td.colSpan = 6;
+      td.className = 'empty';
+      tr.append(td);
+      body.append(tr);
+    }
+    $('pageInfo').textContent = `Page ${page} · ${total} records`;
+    $('prev').disabled = page <= 1;
+    $('next').disabled = page * limit >= total;
+    showStatus(`Loaded ${data.records.length} records. Total: ${total}.`);
+  } catch (error) {
+    $('records').replaceChildren();
+    const tr = document.createElement('tr');
+    const td = cell(error.message);
+    td.colSpan = 6;
+    td.className = 'empty error';
+    tr.append(td);
+    $('records').append(tr);
+    $('pageInfo').textContent = `Page ${page}`;
+    $('prev').disabled = page <= 1;
+    $('next').disabled = true;
+    showStatus(error.message, true);
+  } finally {
+    busy = false;
+    $('refresh').disabled = false;
+  }
+}
+$('refresh').addEventListener('click',()=>{page=1;loadHistory();});
+$('service').addEventListener('change',()=>{page=1;loadHistory();});
+$('direction').addEventListener('change',()=>{page=1;loadHistory();});
+let searchDelay;
+$('q').addEventListener('input',()=>{
+  clearTimeout(searchDelay);
+  searchDelay = setTimeout(()=>{page=1;loadHistory();},350);
+});
+$('prev').addEventListener('click',()=>{if(page>1){page--;loadHistory();}});
+$('next').addEventListener('click',()=>{if(page*limit<total){page++;loadHistory();}});
+$('prev').disabled = true;
+$('next').disabled = true;
+loadHistory();
+</script>
+</body>
+</html>
