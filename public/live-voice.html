@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SASIKUMAR AI - Live Voice</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f7ff;color:#172b45;font-family:Arial,sans-serif;padding:20px}
+.wrap{max-width:520px;margin:25px auto;background:#fff;border:1px solid #dce8f5;border-radius:22px;padding:24px;box-shadow:0 8px 28px #18385b12;text-align:center}
+.logo{font-size:25px;font-weight:800;color:#1265b5}
+.sub{color:#60758b;font-size:14px}
+.status{margin:22px 0;padding:13px;border-radius:12px;background:#edf5ff;color:#245b91;font-weight:600}
+.circle{width:115px;height:115px;border-radius:50%;margin:24px auto;background:#e5f2ff;display:grid;place-items:center;font-size:48px;color:#176db8}
+button{border:0;border-radius:12px;padding:14px 18px;font-size:15px;font-weight:700;margin:6px;cursor:pointer}
+#start{background:#1476c9;color:white}
+#stop{background:#e8eef5;color:#334b62}
+#mute{background:#e4f4ed;color:#176b48}
+button:disabled{opacity:.45;cursor:not-allowed}
+#log{margin-top:20px;text-align:left;white-space:pre-wrap;max-height:210px;overflow:auto;background:#f7faff;border-radius:12px;padding:13px;font-size:13px;color:#344d67}
+.note{font-size:12px;color:#71849a;margin-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">SASIKUMAR AI</div>
+  <h2>Live Voice Assistant</h2>
+  <div class="sub">தமிழ் மற்றும் English • Real-time Voice-to-Voice</div>
+  <div class="circle" id="symbol">🎙️</div>
+  <div class="status" id="status">Ready — Start பேசலாம்!</div>
+  <button id="start">▶ Start Voice</button>
+  <button id="mute" disabled>🔇 Mute</button>
+  <button id="stop" disabled>■ Stop</button>
+  <audio id="remoteAudio" autoplay playsinline></audio>
+  <div id="log">உங்கள் குரல் உரையாடல் இங்கே காட்டப்படும்.</div>
+  <div class="note">Microphone permission தேவை. Login செய்திருக்க வேண்டும்.</div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let pc = null, micStream = null, dataChannel = null, muted = false;
+
+function status(message) {
+  $('status').textContent = message;
+}
+function log(message) {
+  $('log').textContent = message + '\n\n' + $('log').textContent;
+}
+function setButtons(active) {
+  $('start').disabled = active;
+  $('stop').disabled = !active;
+  $('mute').disabled = !active;
+}
+async function stopVoice() {
+  if (dataChannel) {
+    try { dataChannel.close(); } catch {}
+    dataChannel = null;
+  }
+  if (pc) {
+    try { pc.close(); } catch {}
+    pc = null;
+  }
+  if (micStream) {
+    micStream.getTracks().forEach(track => track.stop());
+    micStream = null;
+  }
+  $('remoteAudio').srcObject = null;
+  muted = false;
+  $('mute').textContent = '🔇 Mute';
+  $('symbol').textContent = '🎙️';
+  setButtons(false);
+  status('Voice session stopped.');
+}
+async function startVoice() {
+  $('start').disabled = true;
+  status('Connecting to SASIKUMAR AI...');
+  try {
+    const tokenResponse = await fetch('/api/live-voice/token', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({})
+    });
+    if (tokenResponse.status === 401) {
+      throw new Error('Please login to SASIKUMAR AI first.');
+    }
+    const tokenData = await tokenResponse.json();
+    if (!tokenResponse.ok || !tokenData.client_secret) {
+      throw new Error(tokenData.message || 'Could not get Live Voice access.');
+    }
+
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation:true, noiseSuppression:true, autoGainControl:true }
+    });
+
+    pc = new RTCPeerConnection();
+    pc.ontrack = event => {
+      $('remoteAudio').srcObject = event.streams[0];
+      $('remoteAudio').play().catch(() => {});
+      status('SASIKUMAR AI is connected. பேசுங்கள்!');
+      $('symbol').textContent = '🔊';
+    };
+    pc.onconnectionstatechange = () => {
+      if (!pc) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        status('Connection lost. Stop செய்து மீண்டும் Start செய்யுங்கள்.');
+      }
+    };
+
+    micStream.getTracks().forEach(track => pc.addTrack(track, micStream));
+    dataChannel = pc.createDataChannel('oai-events');
+
+    dataChannel.onopen = () => {
+      status('Connected — தமிழில் அல்லது English-ல் பேசுங்கள்!');
+      log('Live Voice connected.');
+    };
+    dataChannel.onmessage = event => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'conversation.item.input_audio_transcription.completed' && msg.transcript) {
+          log('நீங்கள்: ' + msg.transcript);
+        }
+        if (msg.type === 'response.output_audio_transcript.done' && msg.transcript) {
+          log('SASIKUMAR AI: ' + msg.transcript);
+        }
+        if (msg.type === 'error') {
+          log('Voice error: ' + (msg.error?.message || 'Unknown error'));
+        }
+      } catch {}
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+
+    const answerResponse = await fetch('https://api.openai.com/v1/realtime/calls', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + tokenData.client_secret,
+        'Content-Type': 'application/sdp'
+      },
+      body: offer.sdp
+    });
+    if (!answerResponse.ok) {
+      const detail = await answerResponse.text();
+      throw new Error('Voice connection failed (' + answerResponse.status + '): ' + detail.slice(0,180));
+    }
+    const answerSdp = await answerResponse.text();
+    await pc.setRemoteDescription({type:'answer', sdp:answerSdp});
+
+    setButtons(true);
+    status('Connecting audio...');
+  } catch (error) {
+    log('Error: ' + error.message);
+    status(error.message);
+    await stopVoice();
+  }
+}
+$('start').addEventListener('click', startVoice);
+$('stop').addEventListener('click', stopVoice);
+$('mute').addEventListener('click', () => {
+  if (!micStream) return;
+  muted = !muted;
+  micStream.getAudioTracks().forEach(track => track.enabled = !muted);
+  $('mute').textContent = muted ? '🔊 Unmute' : '🔇 Mute';
+  status(muted ? 'Microphone muted.' : 'Microphone active — பேசுங்கள்!');
+});
+window.addEventListener('beforeunload', () => {
+  if (micStream) micStream.getTracks().forEach(track => track.stop());
+  if (pc) pc.close();
+});
+</script>
+</body>
+</html>

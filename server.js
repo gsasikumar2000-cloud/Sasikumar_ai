@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { AccessToken } from 'livekit-server-sdk';
 
 import { randomUUID, createHmac } from 'node:crypto';
 import { InferenceClient } from '@huggingface/inference';
@@ -74,10 +75,11 @@ function skMemoryUserKey(channel, rawId) {
   const value = String(rawId || '').trim();
   if (!value) return null;
 
-  if (channel === 'whatsapp') {
+  if (channel === 'whatsapp' || channel === 'telegram') {
     const secret = process.env.CONVERSATION_MEMORY_SECRET;
-    if (!secret || value.length < 8) return null;
-    return createHmac('sha256', secret).update(value).digest('hex');
+    if (!secret || value.length < 1) return null;
+    const memoryIdentity = channel === 'telegram' ? 'telegram:' + value : value;
+    return createHmac('sha256', secret).update(memoryIdentity).digest('hex');
   }
 
   if (channel === 'website') return value.slice(0, 150);
@@ -5181,7 +5183,7 @@ async function skWhatsAppSendMp3Buffer(to, mp3Buffer) {
 
 
 // SK_WHATSAPP_AUDIO_TEXT_ANALYSIS_V1
-async function skWhatsAppAnalyzeAudio(mediaId, caption = '') {
+async function skWhatsAppAnalyzeAudio(mediaId, caption = '', senderId = '') {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) throw new Error('Groq API key unavailable.');
 
@@ -5417,11 +5419,30 @@ async function skWhatsAppAnalyzeAudio(mediaId, caption = '') {
     'Never present old or undated news as current.\n\n' +
     (caption ? 'Additional user context:\n' + caption : '');
 
+  // SK_WHATSAPP_VOICE_CONVERSATION_MEMORY_V1
+  const voiceMemoryKey = skMemoryUserKey('whatsapp', senderId);
+  const previousVoiceMemory = voiceMemoryKey
+    ? await skLoadConversationMemory('whatsapp', voiceMemoryKey, transcript)
+    : '';
+  const voiceAIContext = [
+    previousVoiceMemory
+      ? 'PREVIOUS WHATSAPP CONVERSATION:\n' + previousVoiceMemory.slice(-12000)
+      : '',
+    voiceContext
+  ].filter(Boolean).join('\n\n');
+
   const aiAnswer = await getWhatsAppAIReply(
     transcript,
     'normal',
-    voiceContext
+    voiceAIContext
   );
+
+  if (voiceMemoryKey && !skIsMedicalQuery(transcript)) {
+    await skSaveConversationTurn(
+      'whatsapp', voiceMemoryKey, transcript, aiAnswer
+    );
+  }
+  // END SK_WHATSAPP_VOICE_CONVERSATION_MEMORY_V1
 
   return {
     text: '🕒 ' + voiceClockText +
@@ -6262,7 +6283,7 @@ if ((msg.type === 'audio' && msg.audio?.id) ||
   const audio = msg.audio || msg.voice;
   try {
     const answer = await skWhatsAppAnalyzeAudio(
-      audio.id, String(audio.caption || '')
+      audio.id, String(audio.caption || ''), String(msg.from || '')
     );
     const recipient = String(msg.from || '');
     await skWhatsAppSendTextOnly(recipient, answer.text);
@@ -11202,21 +11223,40 @@ app.post('/api/executive-ai', async (req, res) => {
   // SK_EXECUTIVE_WHATSAPP_MEMORY_V1
   const executiveSource = String(req.body?.source || '');
   const executiveWhatsAppUserId = String(req.body?.whatsappUserId || '');
-  const suppliedMemoryProof = String(req.body?.whatsappMemoryProof || '');
-  const expectedMemoryProof =
-    process.env.CONVERSATION_MEMORY_SECRET && executiveWhatsAppUserId
-      ? createHmac('sha256', process.env.CONVERSATION_MEMORY_SECRET)
-          .update('whatsapp:' + executiveWhatsAppUserId).digest('hex')
-      : '';
+  const executiveTelegramChatId = String(req.body?.telegramChatId || '');
+  const suppliedWhatsAppProof = String(req.body?.whatsappMemoryProof || '');
+  const suppliedTelegramProof = String(req.body?.telegramMemoryProof || '');
+  const memorySecret = process.env.CONVERSATION_MEMORY_SECRET || '';
+
+  const expectedWhatsAppProof = memorySecret && executiveWhatsAppUserId
+    ? createHmac('sha256', memorySecret)
+        .update('whatsapp:' + executiveWhatsAppUserId).digest('hex')
+    : '';
+  const expectedTelegramProof = memorySecret && executiveTelegramChatId
+    ? createHmac('sha256', memorySecret)
+        .update('telegram:' + executiveTelegramChatId).digest('hex')
+    : '';
+
   const verifiedWhatsAppMemory =
     executiveSource === 'whatsapp' &&
-    !!expectedMemoryProof &&
-    suppliedMemoryProof === expectedMemoryProof;
-  const executiveMemoryKey = verifiedWhatsAppMemory
-    ? skMemoryUserKey('whatsapp', executiveWhatsAppUserId)
+    !!expectedWhatsAppProof &&
+    suppliedWhatsAppProof === expectedWhatsAppProof;
+  const verifiedTelegramMemory =
+    executiveSource === 'telegram' &&
+    !!expectedTelegramProof &&
+    suppliedTelegramProof === expectedTelegramProof;
+
+  const executiveMemoryChannel = verifiedWhatsAppMemory
+    ? 'whatsapp'
+    : verifiedTelegramMemory ? 'telegram' : null;
+  const executiveMemoryUserId = verifiedWhatsAppMemory
+    ? executiveWhatsAppUserId
+    : verifiedTelegramMemory ? executiveTelegramChatId : '';
+  const executiveMemoryKey = executiveMemoryChannel
+    ? skMemoryUserKey(executiveMemoryChannel, executiveMemoryUserId)
     : null;
   const executiveConversationMemory = executiveMemoryKey
-    ? await skLoadConversationMemory('whatsapp', executiveMemoryKey)
+    ? await skLoadConversationMemory(executiveMemoryChannel, executiveMemoryKey, message)
     : '';
 
   const startedAt = Date.now();
@@ -11359,7 +11399,7 @@ app.post('/api/executive-ai', async (req, res) => {
 
     if (executiveMemoryKey && !skIsMedicalQuery(message)) {
       await skSaveConversationTurn(
-        'whatsapp', executiveMemoryKey, message, reply
+        executiveMemoryChannel, executiveMemoryKey, message, reply
       );
     }
 
@@ -13958,6 +13998,186 @@ app.delete('/api/company-ads/admin/:id', requireCompanyAdsAdmin, async (req, res
 const auth = createAuthMiddleware(jobDbPool);
 registerAuthRoutes(app, jobDbPool, auth);
 registerMartRoutes(app, jobDbPool, auth);
+
+// SKAI_REALTIME_VOICE_TOKEN_V1
+const skRealtimeTokenRequests = new Map();
+
+app.post('/api/live-voice/token', auth.requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ ok: false, message: 'Live Voice is not configured.' });
+  }
+
+  const userId = String(req.authUser?.id || req.authUser?.username || '');
+  if (!userId) {
+    return res.status(401).json({ ok: false, message: 'Please login.' });
+  }
+
+  const now = Date.now();
+  const previous = skRealtimeTokenRequests.get(userId);
+  if (previous && now - previous.startedAt < 60000 && previous.count >= 6) {
+    res.set('Retry-After', String(Math.ceil((60000 - (now - previous.startedAt)) / 1000)));
+    return res.status(429).json({ ok: false, message: 'Too many Live Voice requests. Try again shortly.' });
+  }
+
+  if (!previous || now - previous.startedAt >= 60000) {
+    skRealtimeTokenRequests.set(userId, { startedAt: now, count: 1 });
+  } else {
+    previous.count += 1;
+  }
+
+  if (skRealtimeTokenRequests.size > 5000) {
+    for (const [key, value] of skRealtimeTokenRequests) {
+      if (now - value.startedAt >= 60000) skRealtimeTokenRequests.delete(key);
+    }
+  }
+
+  try {
+    const safetyId = createHmac('sha256', apiKey)
+      .update(`sasikumar-ai-user:${userId}`)
+      .digest('hex');
+
+    const response = await fetch('https://api.openai.com/v1/realtime/client_secrets', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'OpenAI-Safety-Identifier': safetyId
+      },
+      body: JSON.stringify({
+        expires_after: { anchor: 'created_at', seconds: 300 },
+        session: {
+          type: 'realtime',
+          model: 'gpt-realtime-2.1',
+          instructions: 'You are SASIKUMAR AI, a helpful voice assistant. Reply naturally and concisely. If the user speaks Tamil or Tanglish, respond in natural Tamil. If the user speaks English, respond in English. Follow the language used by the user.',
+          audio: {
+            input: { turn_detection: { type: 'server_vad' } },
+            output: { voice: 'marin' }
+          }
+        }
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      console.error('[LIVE VOICE] OpenAI token error:', response.status, detail.slice(0, 300));
+      return res.status(502).json({ ok: false, message: 'Unable to start Live Voice right now.' });
+    }
+
+    const data = await response.json();
+    if (!data?.value) {
+      return res.status(502).json({ ok: false, message: 'OpenAI did not return a client token.' });
+    }
+
+    return res.json({
+      ok: true,
+      client_secret: data.value,
+      expires_at: data.expires_at,
+      model: data.session?.model || 'gpt-realtime-2.1'
+    });
+  } catch (error) {
+    console.error('[LIVE VOICE] Token request failed:', error.message);
+    return res.status(502).json({ ok: false, message: 'Live Voice connection could not be prepared.' });
+  }
+});
+// END SKAI_REALTIME_VOICE_TOKEN_V1
+
+// SKAI_LIVEKIT_TOKEN_API_V1
+const skLiveKitTokenRequests = new Map();
+
+app.post('/api/livekit/token', auth.requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  const livekitUrl = process.env.LIVEKIT_URL;
+  const apiKey = process.env.LIVEKIT_API_KEY;
+  const apiSecret = process.env.LIVEKIT_API_SECRET;
+
+  if (!livekitUrl || !apiKey || !apiSecret) {
+    return res.status(503).json({
+      ok: false,
+      message: 'LiveKit is not configured.'
+    });
+  }
+
+  const userId = String(req.authUser?.id || req.authUser?.username || '').trim();
+  if (!userId) {
+    return res.status(401).json({ ok: false, message: 'Please login.' });
+  }
+
+  const now = Date.now();
+  const previous = skLiveKitTokenRequests.get(userId);
+
+  if (previous && now - previous.startedAt < 60000 && previous.count >= 6) {
+    res.set('Retry-After', String(Math.ceil(
+      (60000 - (now - previous.startedAt)) / 1000
+    )));
+    return res.status(429).json({
+      ok: false,
+      message: 'Too many LiveKit requests. Try again shortly.'
+    });
+  }
+
+  if (!previous || now - previous.startedAt >= 60000) {
+    skLiveKitTokenRequests.set(userId, { startedAt: now, count: 1 });
+  } else {
+    previous.count += 1;
+  }
+
+  if (skLiveKitTokenRequests.size > 5000) {
+    for (const [key, value] of skLiveKitTokenRequests) {
+      if (now - value.startedAt >= 60000) {
+        skLiveKitTokenRequests.delete(key);
+      }
+    }
+  }
+
+  try {
+    const identity = 'user-' + createHmac('sha256', apiSecret)
+      .update('sasikumar-ai-livekit:' + userId)
+      .digest('hex')
+      .slice(0, 32);
+
+    const roomName = 'skai-' + randomUUID();
+
+    const token = new AccessToken(apiKey, apiSecret, {
+      identity,
+      name: 'SASIKUMAR AI User',
+      ttl: 600
+    });
+
+    token.addGrant({
+      roomJoin: true,
+      room: roomName,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: false
+    });
+
+    const jwt = await token.toJwt();
+
+    return res.json({
+      ok: true,
+      server_url: livekitUrl,
+      room_name: roomName,
+      participant_identity: identity,
+      participant_token: jwt,
+      expires_in: 600
+    });
+  } catch (error) {
+    console.error('[LIVEKIT] Token creation failed:', error.message);
+    return res.status(500).json({
+      ok: false,
+      message: 'Unable to create LiveKit token.'
+    });
+  }
+});
+// END SKAI_LIVEKIT_TOKEN_API_V1
+
+
+
 if (jobDbPool) {
   registerVideoEngine(app, { pool: jobDbPool, auth });
   registerAgoraLiveRoutes(app, { pool: jobDbPool, auth });
@@ -15398,6 +15618,63 @@ if (msg.document?.file_id) {
 if (!text) return;
 // END SK_TELEGRAM_INCOMING_MEDIA_HANDLER_V1
 
+
+// SK_TELEGRAM_EXECUTIVE_PROMPT_CENTER_V1
+const telegramExecutiveMatch = text.match(/^39\s+(\d{1,2})$/);
+if (telegramExecutiveMatch) {
+  const telegramExecutivePrompts = {
+    1: 'Act as a CEO strategic thinking advisor. Analyze strengths, weaknesses, opportunities and risks. Create a practical 90-day business growth plan with measurable targets. Answer in Tamil.',
+    2: 'Create a practical business growth strategy to increase customers and revenue. Include marketing, customer retention and a 30-day action plan. Answer in Tamil.',
+    3: 'Perform deep research. Separate verified facts from assumptions. Explain root causes, trends, opportunities, risks and future possibilities. Answer in Tamil.',
+    4: 'Suggest 10 practical business ideas with target customers, investment categories, revenue models, risks and first steps to find 100 customers. Do not guarantee profit. Answer in Tamil.',
+    5: 'Analyze competitor services, pricing, marketing and customer experience. Identify market gaps and ethical ways to differentiate. Answer in Tamil.',
+    6: 'Solve my problem systematically. Identify root causes, compare solutions, explain pros and cons, recommend an option and give step-by-step actions. Answer in Tamil.',
+    7: 'Act as an executive communication editor. Create a professional, clear, respectful and persuasive Tamil business message while preserving the original meaning.',
+    8: 'Analyze investment, costs, revenue assumptions, cash flow and financial risks. Explain best, base and worst-case scenarios. Never guarantee profit. Answer in Tamil.',
+    9: 'Act as a productivity coach. Prioritize tasks, reduce wasted time and create a realistic daily and weekly schedule. Answer in Tamil.',
+    10: 'Create a five-year future plan covering technology, AI, opportunities, threats and skills to develop. Separate evidence from forecasts. Answer in Tamil.',
+    11: 'Act as a master problem-solving assistant. Challenge assumptions, identify errors, verify important facts where possible and provide practical step-by-step solutions in Tamil.',
+    12: 'Act as a computer and programming support expert. Diagnose the problem, ask for missing error details and provide safe step-by-step instructions. Explain commands before destructive actions.',
+    13: 'Act as a website development guide. Help plan, build, debug and deploy websites using HTML, CSS, JavaScript, Node.js and APIs. Ask for missing technical details when needed.'
+  };
+  const selectedTelegramPrompt = telegramExecutivePrompts[Number(telegramExecutiveMatch[1])];
+  if (!selectedTelegramPrompt) {
+    await skTelegramSendMessage(chatId, '⚠️ சரியான எண்ணைத் தேர்வு செய்யுங்கள்: 39 1 முதல் 39 13 வரை.');
+  } else {
+    try {
+      const telegramMemoryProof = process.env.CONVERSATION_MEMORY_SECRET
+        ? createHmac('sha256', process.env.CONVERSATION_MEMORY_SECRET)
+            .update('telegram:' + String(chatId)).digest('hex')
+        : '';
+      const executiveResponse = await fetch(
+        `http://127.0.0.1:${PORT}/api/executive-ai`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: selectedTelegramPrompt,
+            mode: 'smart',
+            language: 'Tamil',
+            source: 'telegram',
+            telegramChatId: String(chatId),
+            telegramMemoryProof
+          }),
+          signal: AbortSignal.timeout(35000)
+        }
+      );
+      const executiveData = await executiveResponse.json().catch(() => ({}));
+      const executiveReply = executiveResponse.ok && executiveData.ok && executiveData.reply
+        ? executiveData.reply
+        : '⚠️ Executive AI பதில் தற்போது கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.';
+      await skTelegramSendMessage(chatId, executiveReply);
+    } catch (error) {
+      console.warn('[Telegram Executive Prompt Center]', error.message);
+      await skTelegramSendMessage(chatId, '⚠️ Executive AI இணைப்பில் தற்காலிகப் பிரச்சினை. மீண்டும் முயற்சிக்கவும்.');
+    }
+  }
+  return;
+}
+// END SK_TELEGRAM_EXECUTIVE_PROMPT_CENTER_V1
 
 const pinMatch = text.match(/^(?:pin(?:\s*code)?|pincode|பின்கோடு|அஞ்சல்\s*குறியீடு|area|ஊர்)\s*[:\-]?\s*(.+)$/i);
 if (pinMatch || /^\d{6}$/.test(text)) {
