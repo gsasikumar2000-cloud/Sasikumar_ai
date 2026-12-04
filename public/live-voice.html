@@ -38,6 +38,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <script>
 const $ = id => document.getElementById(id);
 let pc = null, micStream = null, dataChannel = null, muted = false;
+let waitingForKnowledgeResponse = false;
+const baseVoiceInstructions = 'You are SASIKUMAR AI, a helpful voice assistant. Reply naturally and concisely. If the user speaks Tamil or Tanglish, respond in natural Tamil. If the user speaks English, respond in English. Follow the language used by the user.';
 
 function status(message) {
   $('status').textContent = message;
@@ -116,9 +118,45 @@ async function startVoice() {
     dataChannel.onmessage = event => {
       try {
         const msg = JSON.parse(event.data);
+        // SK_LIVE_VOICE_TURSO_KNOWLEDGE_V1
+        if (msg.type === 'session.updated' && waitingForKnowledgeResponse) {
+          waitingForKnowledgeResponse = false;
+          if (dataChannel?.readyState === 'open') {
+            dataChannel.send(JSON.stringify({ type: 'response.create' }));
+          }
+        }
         if (msg.type === 'conversation.item.input_audio_transcription.completed' && msg.transcript) {
           log('நீங்கள்: ' + msg.transcript);
+          (async () => {
+            let sharedContext = '';
+            try {
+              const knowledgeResponse = await fetch('/api/live-voice/knowledge', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question: msg.transcript })
+              });
+              const knowledgeData = await knowledgeResponse.json().catch(() => ({}));
+              if (knowledgeResponse.ok && knowledgeData.ok) {
+                sharedContext = String(knowledgeData.context || '').slice(0, 6500);
+              }
+            } catch (knowledgeError) {
+              log('Shared Knowledge temporarily unavailable.');
+            }
+
+            if (dataChannel?.readyState === 'open') {
+              waitingForKnowledgeResponse = true;
+              dataChannel.send(JSON.stringify({
+                type: 'session.update',
+                session: {
+                  instructions: baseVoiceInstructions +
+                    (sharedContext ? '\n\n' + sharedContext : '')
+                }
+              }));
+            }
+          })();
         }
+        // END SK_LIVE_VOICE_TURSO_KNOWLEDGE_V1
         if (msg.type === 'response.output_audio_transcript.done' && msg.transcript) {
           log('SASIKUMAR AI: ' + msg.transcript);
         }
