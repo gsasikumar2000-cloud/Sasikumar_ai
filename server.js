@@ -30,6 +30,7 @@ import { registerKnowledgeRoutes } from './lib/knowledge-routes.js';
 import { searchKnowledge } from './lib/knowledge-base.js';
 import { searchSharedKnowledge } from './lib/shared-knowledge.js';
 import { searchDataGov } from './lib/datagov.js';
+import { registerWasabiRoutes } from './lib/wasabi-storage.js';
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14044,6 +14045,7 @@ app.delete('/api/company-ads/admin/:id', requireCompanyAdsAdmin, async (req, res
 const auth = createAuthMiddleware(jobDbPool);
 registerAuthRoutes(app, jobDbPool, auth);
 registerMartRoutes(app, jobDbPool, auth);
+registerWasabiRoutes(app, jobDbPool, auth);
 
 // SKAI_REALTIME_VOICE_TOKEN_V1
 const skRealtimeTokenRequests = new Map();
