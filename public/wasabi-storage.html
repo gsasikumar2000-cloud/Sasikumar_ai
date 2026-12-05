@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SASIKUMAR AI - Wasabi Cloud Storage</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:18px;font-family:Arial,sans-serif;background:linear-gradient(135deg,#eff6ff,#ecfdf5,#f0f9ff);color:#172554}
+main{max-width:650px;margin:auto}
+header{text-align:center;padding:20px 10px}
+h1{font-size:23px;margin:8px 0;color:#075985}
+.sub{color:#475569;font-size:14px}
+.panel{background:#fff;border:1px solid #dbeafe;border-radius:16px;padding:17px;margin:14px 0;box-shadow:0 4px 15px #0f172a0d}
+h2{font-size:17px;color:#0369a1;margin:0 0 13px}
+button{border:0;border-radius:10px;padding:12px 16px;font-weight:700;font-size:14px;cursor:pointer;color:#fff;background:#0284c7}
+button:disabled{opacity:.55}
+.upload{background:#16a34a}
+.refresh{background:#0284c7}
+.fileinput{width:100%;padding:12px;border:1px dashed #93c5fd;border-radius:10px;background:#f8fafc;margin:8px 0 12px}
+.status{font-size:13px;margin-top:12px;white-space:pre-wrap;color:#334155}
+.file{padding:13px 0;border-bottom:1px solid #e2e8f0;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.file:last-child{border:0}
+.filename{font-weight:700;overflow-wrap:anywhere;font-size:14px}
+.meta{font-size:12px;color:#64748b;margin-top:5px}
+.download{background:#0d9488;padding:9px 12px;flex-shrink:0}
+.back{display:inline-block;margin:4px 0 12px;color:#0369a1;text-decoration:none;font-weight:700}
+.note{font-size:12px;color:#64748b;line-height:1.6}
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="/">← Dashboard</a>
+<header>
+<div style="font-size:42px">☁️</div>
+<h1>SASIKUMAR AI WASABI CLOUD STORAGE</h1>
+<div class="sub">உங்கள் கோப்புகளை பாதுகாப்பாக சேமித்து பதிவிறக்குங்கள்</div>
+</header>
+
+<section class="panel">
+<h2>📤 Upload File</h2>
+<input class="fileinput" id="fileInput" type="file">
+<button class="upload" id="uploadBtn">UPLOAD TO CLOUD</button>
+<div class="note">ஒரு கோப்பிற்கு அதிகபட்சம் 10 MB. உங்கள் Login கணக்கில் தனிப்பட்ட முறையில் சேமிக்கப்படும்.</div>
+<div class="status" id="uploadStatus" role="status"></div>
+</section>
+
+<section class="panel">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+<h2 style="margin:0">📁 My Files</h2>
+<button class="refresh" id="refreshBtn">↻ Refresh</button>
+</div>
+<div id="fileList" class="status">கோப்புகள் ஏற்றப்படுகின்றன...</div>
+</section>
+
+<div class="note" style="text-align:center;padding:12px">
+🔒 Private account storage • Upload • Download<br>
+கோப்புகளை நீக்கும் வசதி தற்போது இல்லை.
+</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fileInput = $('fileInput');
+const uploadBtn = $('uploadBtn');
+const uploadStatus = $('uploadStatus');
+const fileList = $('fileList');
+
+async function checkLogin(){
+  const response = await fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok){
+    location.replace('/?skAuth=login');
+    return false;
+  }
+  const data = await response.json();
+  if(!data || data.ok !== true){
+    location.replace('/?skAuth=login');
+    return false;
+  }
+  return true;
+}
+
+function formatSize(value){
+  const n = Number(value) || 0;
+  if(n < 1024) return n + ' bytes';
+  if(n < 1024*1024) return (n/1024).toFixed(1) + ' KB';
+  return (n/(1024*1024)).toFixed(2) + ' MB';
+}
+
+function showMessage(element,message,isError=false){
+  element.textContent = message;
+  element.style.color = isError ? '#b91c1c' : '#166534';
+}
+
+async function loadFiles(){
+  fileList.textContent = 'கோப்புகள் ஏற்றப்படுகின்றன...';
+  try{
+    const response = await fetch('/api/storage/files',{
+      credentials:'same-origin',cache:'no-store'
+    });
+    if(response.status === 401){
+      location.replace('/?skAuth=login');
+      return;
+    }
+    const data = await response.json();
+    if(!response.ok || data.ok !== true) throw new Error(data.message || 'கோப்புகளைப் பெற முடியவில்லை.');
+    fileList.replaceChildren();
+    if(!data.files || data.files.length === 0){
+      fileList.textContent = 'இன்னும் கோப்புகள் Upload செய்யப்படவில்லை.';
+      return;
+    }
+    data.files.forEach(file=>{
+      const row = document.createElement('div');
+      row.className = 'file';
+      const info = document.createElement('div');
+      info.style.minWidth = '0';
+      const name = document.createElement('div');
+      name.className = 'filename';
+      name.textContent = file.file_name || 'file';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const date = file.created_at ? new Date(file.created_at).toLocaleString('en-IN') : '';
+      meta.textContent = formatSize(file.size_bytes) + (date ? ' • ' + date : '');
+      info.append(name,meta);
+      const button = document.createElement('button');
+      button.className = 'download';
+      button.textContent = '⬇ Download';
+      button.addEventListener('click',()=>downloadFile(file,button));
+      row.append(info,button);
+      fileList.append(row);
+    });
+  }catch(error){
+    showMessage(fileList,error.message || 'Network error',true);
+  }
+}
+
+async function downloadFile(file,button){
+  button.disabled = true;
+  button.textContent = 'Loading...';
+  try{
+    const response = await fetch('/api/storage/' + encodeURIComponent(file.file_id),{
+      credentials:'same-origin',cache:'no-store'
+    });
+    if(response.status === 401){
+      location.replace('/?skAuth=login');
+      return;
+    }
+    if(!response.ok){
+      let message = 'Download failed.';
+      try{const data=await response.json();message=data.message || message;}catch{}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.file_name || 'download';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }catch(error){
+    alert(error.message || 'Download failed.');
+  }finally{
+    button.disabled = false;
+    button.textContent = '⬇ Download';
+  }
+}
+
+uploadBtn.addEventListener('click',async()=>{
+  const file = fileInput.files && fileInput.files[0];
+  if(!file){
+    showMessage(uploadStatus,'முதலில் ஒரு கோப்பைத் தேர்ந்தெடுக்கவும்.',true);
+    return;
+  }
+  if(file.size === 0 || file.size > 10*1024*1024){
+    showMessage(uploadStatus,'கோப்பு காலியாக இருக்கக்கூடாது; அதிகபட்ச அளவு 10 MB.',true);
+    return;
+  }
+  uploadBtn.disabled = true;
+  uploadBtn.textContent = 'Uploading...';
+  showMessage(uploadStatus,'கோப்பு Upload ஆகிறது...');
+  try{
+    const response = await fetch('/api/storage/upload',{
+      method:'POST',
+      credentials:'same-origin',
+      headers:{
+        'Content-Type':'application/octet-stream',
+        'X-File-Name':encodeURIComponent(file.name)
+      },
+      body:file
+    });
+    if(response.status === 401){
+      location.replace('/?skAuth=login');
+      return;
+    }
+    const data = await response.json();
+    if(!response.ok || data.ok !== true) throw new Error(data.message || 'Upload failed.');
+    showMessage(uploadStatus,'✅ Upload வெற்றிகரமாக முடிந்தது: ' + data.file.name);
+    fileInput.value = '';
+    await loadFiles();
+  }catch(error){
+    showMessage(uploadStatus,error.message || 'Upload failed.',true);
+  }finally{
+    uploadBtn.disabled = false;
+    uploadBtn.textContent = 'UPLOAD TO CLOUD';
+  }
+});
+
+$('refreshBtn').addEventListener('click',loadFiles);
+
+(async()=>{
+  if(await checkLogin()) await loadFiles();
+})();
+</script>
+</body>
+</html>
