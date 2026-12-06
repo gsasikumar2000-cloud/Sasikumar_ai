@@ -1,0 +1,2 @@
+livekit-agents[groq,sarvam]~=1.8
+aiohttp>=3.9,<4
