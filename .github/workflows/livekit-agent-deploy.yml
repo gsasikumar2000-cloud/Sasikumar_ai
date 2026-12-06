@@ -1,0 +1,87 @@
+name: SASIKUMAR AI LiveKit Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Choose LiveKit operation"
+        required: true
+        type: choice
+        options:
+          - create
+          - deploy
+        default: create
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+concurrency:
+  group: sasikumar-livekit-agent
+  cancel-in-progress: false
+
+jobs:
+  create-agent:
+    if: ${{ inputs.operation == 'create' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create LiveKit Cloud Agent
+        uses: livekit/deploy-action@v2.12.2
+        env:
+          LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+          SECRET_LIST: ${{ secrets.SECRET_LIST }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          OPERATION: create
+          WORKING_DIRECTORY: livekit-agent
+
+      - name: Create configuration pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          add-paths: livekit-agent/livekit.toml
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: cloud-agent-${{ github.run_id }}
+          title: Add SASIKUMAR AI LiveKit agent config
+          commit-message: Add LiveKit agent configuration
+          body: Adds the LiveKit Cloud agent configuration.
+          base: main
+          delete-branch: true
+
+      - name: Checkout generated configuration
+        uses: actions/checkout@v4
+        with:
+          ref: cloud-agent-${{ github.run_id }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify LiveKit Agent status
+        uses: livekit/deploy-action@v2.12.2
+        env:
+          LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+        with:
+          OPERATION: status-retry
+          WORKING_DIRECTORY: livekit-agent
+          TIMEOUT: 5m
+
+  deploy-agent:
+    if: ${{ inputs.operation == 'deploy' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy LiveKit Cloud Agent
+        uses: livekit/deploy-action@v2.12.2
+        env:
+          LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+          SECRET_LIST: ${{ secrets.SECRET_LIST }}
+        with:
+          OPERATION: deploy
+          WORKING_DIRECTORY: livekit-agent
