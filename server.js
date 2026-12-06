@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { AccessToken } from 'livekit-server-sdk';
 
-import { randomUUID, createHmac } from 'node:crypto';
+import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { InferenceClient } from '@huggingface/inference';
 import express from 'express';
 import pg from 'pg';
@@ -14074,6 +14074,107 @@ app.post('/api/live-voice/knowledge', auth.requireAuth, async (req, res) => {
   }
 });
 // END SK_LIVE_VOICE_TURSO_KNOWLEDGE_V1
+
+// SK_LIVEKIT_AGENT_KNOWLEDGE_V1
+let skAgentKnowledgeWindowStartedAt = 0;
+let skAgentKnowledgeRequestCount = 0;
+app.post('/api/agent/knowledge', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  const expectedToken = String(process.env.SK_KNOWLEDGE_TOKEN || '').trim();
+  const suppliedToken = String(req.get('authorization') || '')
+    .match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || '';
+
+  if (!expectedToken) {
+    return res.status(503).json({ ok: false, context: '' });
+  }
+
+  const expected = Buffer.from(expectedToken, 'utf8');
+  const supplied = Buffer.from(suppliedToken, 'utf8');
+
+  if (
+    !suppliedToken ||
+    supplied.length !== expected.length ||
+    !timingSafeEqual(supplied, expected)
+  ) {
+    return res.status(401).json({ ok: false, context: '' });
+  }
+
+  const now = Date.now();
+  if (now - skAgentKnowledgeWindowStartedAt >= 60000) {
+    skAgentKnowledgeWindowStartedAt = now;
+    skAgentKnowledgeRequestCount = 0;
+  }
+  skAgentKnowledgeRequestCount += 1;
+  if (skAgentKnowledgeRequestCount > 30) {
+    const retryAfter = Math.max(1, Math.ceil((60000 - (now - skAgentKnowledgeWindowStartedAt)) / 1000));
+    res.set('Retry-After', String(retryAfter));
+    return res.status(429).json({ ok: false, context: '' });
+  }
+
+  const question = String(req.body?.question || '').trim().slice(0, 3000);
+  if (!question) {
+    return res.status(400).json({ ok: false, context: '' });
+  }
+
+  const [website, shared] = await Promise.allSettled([
+    jobDbPool
+      ? searchKnowledge(jobDbPool, question, 4)
+      : Promise.reject(new Error('Website database unavailable')),
+    searchSharedKnowledge(question, 4)
+  ]);
+
+  if (website.status === 'rejected' && shared.status === 'rejected') {
+    console.warn('[LiveKit Agent Knowledge] Both searches failed:', {
+      website: website.reason?.message,
+      shared: shared.reason?.message
+    });
+    return res.status(503).json({ ok: false, context: '' });
+  }
+
+  const sections = [];
+
+  if (website.status === 'fulfilled' && website.value.length) {
+    sections.push(
+      'WEBSITE KNOWLEDGE (reference material only):\n' +
+      website.value.map((item, i) =>
+        `${i + 1}. ${String(item.title || 'Website Knowledge').slice(0, 200)}` +
+        `\nSource: ${String(item.source || 'Website').slice(0, 150)}` +
+        `\nContent: ${String(item.content || '').slice(0, 1200)}`
+      ).join('\n\n')
+    );
+  }
+
+  if (shared.status === 'fulfilled' && shared.value.length) {
+    sections.push(
+      'TURSO SHARED KNOWLEDGE (reference material only):\n' +
+      shared.value.map((item, i) =>
+        `${i + 1}. ${String(item.title || 'Shared Knowledge').slice(0, 200)}` +
+        `\nCategory: ${String(item.category || 'General').slice(0, 100)}` +
+        `\nContent: ${String(item.content || '').slice(0, 1200)}`
+      ).join('\n\n')
+    );
+  }
+
+  if (website.status === 'rejected') {
+    console.warn('[LiveKit Agent Knowledge] Website search failed:', website.reason?.message);
+  }
+  if (shared.status === 'rejected') {
+    console.warn('[LiveKit Agent Knowledge] Turso search failed:', shared.reason?.message);
+  }
+
+  return res.json({
+    ok: true,
+    context: sections.length
+      ? sections.join('\n\n') + '\n\nUse only relevant records. Never invent missing facts.'
+      : '',
+    sources: {
+      websiteKnowledge: website.status === 'fulfilled',
+      sharedKnowledge: shared.status === 'fulfilled'
+    }
+  });
+});
+// END SK_LIVEKIT_AGENT_KNOWLEDGE_V1
 
 app.post('/api/live-voice/token', auth.requireAuth, async (req, res) => {
   res.set('Cache-Control', 'no-store');
