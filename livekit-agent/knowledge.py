@@ -15,7 +15,7 @@ async def get_shared_knowledge(question: str) -> str:
         logger.warning("Knowledge endpoint is not configured.")
         return ""
 
-    question = str(question or "").strip()[:3000]
+    question = str(question or "").strip()[:1200]
     if not question:
         return ""
 
@@ -41,7 +41,7 @@ async def get_shared_knowledge(question: str) -> str:
                     return ""
 
                 context = data.get("context", "")
-                return str(context)[:10000] if context else ""
+                return str(context)[:2500] if context else ""
 
     except Exception as error:
         logger.warning("Knowledge lookup failed: %s", type(error).__name__)

@@ -63,7 +63,9 @@ async def whatsapp_call(ctx):
     session = AgentSession(
         stt=groq.STT(
             model="whisper-large-v3-turbo",
-            detect_language=True,
+            language="ta",
+            detect_language=False,
+            prompt="தமிழ் பேச்சு. SASIKUMAR AI, தங்கம், தங்க நகை, தங்கக் கடன், HUID, BIS, விலை, வட்டி.",
         ),
         llm=groq.LLM(
             model="openai/gpt-oss-20b",
