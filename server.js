@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { AccessToken } from 'livekit-server-sdk';
+import { AccessToken, LiveKitAPI } from 'livekit-server-sdk';
 
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { InferenceClient } from '@huggingface/inference';
@@ -272,7 +272,15 @@ async function skSaveConversationTurn(channel, userKey, userMessage, assistantMe
 // END SK_CONVERSATION_MEMORY_V1
 
 
-app.use(express.json({limit:'16mb'}));
+// SK_WA_RAW_BODY_V1
+app.use(express.json({
+  limit:'16mb',
+  verify:(req,res,buf)=>{
+    if(String(req.originalUrl || '').split('?')[0] === '/api/whatsapp/webhook') {
+      req.rawBody = Buffer.from(buf);
+    }
+  }
+}));
 app.use((req,res,next)=>{
   res.header('Access-Control-Allow-Origin','*');
   res.header('Access-Control-Allow-Methods','GET,POST,OPTIONS');
@@ -6238,9 +6246,120 @@ async function skBuildYouTubeGrid(videos) {
 
 // END SK_PDF_ZIP_TEXT_EXTRACTION_V1
 
+
+/* SK_WHATSAPP_LIVE_CALL_V1 */
+const SK_WA_CALL_EVENTS = new Map();
+
+async function skHandleWhatsAppCallEvent(call, metadata) {
+  const callId = String(call?.id || '').trim();
+  const event = String(call?.event || '').toLowerCase();
+  if (!callId) return;
+
+  const now = Date.now();
+  for (const [id, item] of SK_WA_CALL_EVENTS) {
+    if (item.expiresAt <= now) SK_WA_CALL_EVENTS.delete(id);
+  }
+
+  if (event === 'connect') {
+    if (SK_WA_CALL_EVENTS.has(callId)) {
+      console.log('[WA call] Duplicate connect ignored');
+      return;
+    }
+
+    SK_WA_CALL_EVENTS.set(callId, {
+      state: 'accepting',
+      expiresAt: now + 86400000
+    });
+
+    try {
+      if (!WA_TOKEN || !WA_PHONE_ID ||
+          !process.env.WHATSAPP_CLOUD_API_VERSION) {
+        throw new Error('WhatsApp calling configuration missing');
+      }
+
+      const session = call.session || {};
+      if (!session.sdp) throw new Error('Call SDP missing');
+
+      const safeId = callId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+      if (!safeId) throw new Error('Invalid call ID');
+
+      const roomName = 'sk-wa-' + safeId;
+      const api = new LiveKitAPI();
+
+      const result = await api.connector.acceptWhatsAppCall({
+        whatsappPhoneNumberId: String(metadata?.phone_number_id || WA_PHONE_ID),
+        whatsappApiKey: WA_TOKEN,
+        whatsappCloudApiVersion: process.env.WHATSAPP_CLOUD_API_VERSION,
+        whatsappCallId: callId,
+        sdp: {
+          type: String(session.sdp_type || session.type || 'offer'),
+          sdp: String(session.sdp)
+        },
+        roomName,
+        participantIdentity: 'wa-' + safeId,
+        participantName: 'SASIKUMAR AI Caller',
+        agents: [{ agentName: 'sasikumar-whatsapp-agent' }],
+        waitUntilAnswered: false
+      });
+
+      SK_WA_CALL_EVENTS.set(callId, {
+        state: 'accepted',
+        roomName: result?.roomName || roomName,
+        expiresAt: Date.now() + 86400000
+      });
+
+      console.log('[WA call] Accepted', callId.slice(-6));
+    } catch (err) {
+      SK_WA_CALL_EVENTS.delete(callId);
+      console.error('[WA call] Acceptance failed:', err?.message || err);
+    }
+    return;
+  }
+
+  if (event === 'terminate') {
+    if (SK_WA_CALL_EVENTS.get(callId)?.state === 'terminated') return;
+
+    SK_WA_CALL_EVENTS.set(callId, {
+      state: 'terminated',
+      expiresAt: now + 86400000
+    });
+
+    try {
+      const api = new LiveKitAPI();
+      await api.connector.disconnectWhatsAppCall(
+        callId, WA_TOKEN || '', 'USER_INITIATED'
+      );
+      console.log('[WA call] Terminated', callId.slice(-6));
+    } catch (err) {
+      console.error('[WA call] Cleanup:', err?.message || err);
+    }
+  }
+}
+/* END SK_WHATSAPP_LIVE_CALL_V1 */
+
 app.post('/api/whatsapp/webhook',async(req,res)=>{
   try{
-    const body=req.body;
+
+      const appSecret = process.env.WHATSAPP_APP_SECRET || '';
+      const signature = String(req.get('x-hub-signature-256') || '');
+      const supplied = signature.startsWith('sha256=') ? signature.slice(7) : '';
+
+      if (!appSecret || !req.rawBody || !/^[a-f0-9]{64}$/i.test(supplied)) {
+        console.error('[WA webhook] Signature missing or invalid');
+        return res.sendStatus(401);
+      }
+
+      const expected = createHmac('sha256', appSecret)
+        .update(req.rawBody).digest('hex');
+      const suppliedBuffer = Buffer.from(supplied, 'hex');
+      const expectedBuffer = Buffer.from(expected, 'hex');
+
+      if (!timingSafeEqual(suppliedBuffer, expectedBuffer)) {
+        console.error('[WA webhook] Invalid signature');
+        return res.sendStatus(401);
+      }
+
+      const body=req.body;
 
     console.log('[WA webhook] POST received', JSON.stringify({
       object: body?.object,
@@ -6255,6 +6374,18 @@ app.post('/api/whatsapp/webhook',async(req,res)=>{
     // Find the first real incoming message across every entry/change.
     const changes = (Array.isArray(body.entry) ? body.entry : [])
       .flatMap(entry => Array.isArray(entry?.changes) ? entry.changes : []);
+
+
+    // SK_WHATSAPP_CALL_EVENT_HANDLER_V1
+    for (const change of changes) {
+      if (change?.field !== 'calls') continue;
+      const calls = Array.isArray(change?.value?.calls)
+        ? change.value.calls : [];
+      const metadata = change?.value?.metadata || {};
+      for (const call of calls) {
+        void skHandleWhatsAppCallEvent(call, metadata);
+      }
+    }
 
     const messageChanges = changes.filter(change =>
       Array.isArray(change?.value?.messages) &&
@@ -14176,6 +14307,7 @@ app.post('/api/agent/knowledge', async (req, res) => {
 });
 // END SK_LIVEKIT_AGENT_KNOWLEDGE_V1
 
+
 app.post('/api/live-voice/token', auth.requireAuth, async (req, res) => {
   res.set('Cache-Control', 'no-store');
 
@@ -17440,5 +17572,198 @@ app.post('/api/brain/ask', auth.optionalAuth, async (req, res) => {
 
 
 // END SK_CENTRAL_BRAIN_V2_1
+
+
+// SK_GROQ_VOICE_DEMO_TRANSCRIBE_V1
+app.post(
+  '/api/voice-demo/transcribe',
+  auth.requireAuth,
+  express.raw({ type: 'audio/*', limit: '8mb' }),
+  async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+
+    try {
+      const selectedVoiceLanguage = String(
+        req.headers['x-voice-language'] || 'Auto'
+      );
+      const whisperLanguage = {
+        Tamil: 'ta',
+        English: 'en',
+        Hindi: 'hi'
+      }[selectedVoiceLanguage] || null;
+
+      const apiKey = process.env.GROQ_API_KEY;
+      if (!apiKey) {
+        return res.status(503).json({
+          ok: false,
+          message: 'Groq API key is not configured.'
+        });
+      }
+
+      const audio = req.body;
+      if (!Buffer.isBuffer(audio) || !audio.length) {
+        return res.status(400).json({
+          ok: false,
+          message: 'Please record or select audio first.'
+        });
+      }
+
+      const mime = String(req.headers['content-type'] || '')
+        .split(';')[0].trim().toLowerCase();
+
+      const extensions = {
+        'audio/webm': 'webm',
+        'audio/ogg': 'ogg',
+        'audio/wav': 'wav',
+        'audio/mpeg': 'mp3',
+        'audio/mp4': 'mp4',
+        'audio/mpga': 'mpga',
+        'audio/x-m4a': 'm4a',
+        'audio/aac': 'aac',
+        'audio/flac': 'flac'
+      };
+
+      const ext = extensions[mime];
+      if (!ext) {
+        return res.status(415).json({
+          ok: false,
+          message: 'Unsupported audio format: ' + mime
+        });
+      }
+
+      const form = new FormData();
+      form.append(
+        'file',
+        new Blob([audio], { type: mime }),
+        'voice-recording.' + ext
+      );
+      form.append('model', 'whisper-large-v3-turbo');
+      form.append('response_format', 'verbose_json');
+
+      if (whisperLanguage) {
+        form.append('language', whisperLanguage);
+      }
+
+      form.append(
+        'prompt',
+        whisperLanguage === 'ta'
+          ? 'இது தமிழ் பேச்சு. பேசியதைத் தமிழிலேயே தமிழ் எழுத்துக்களில் மட்டும் எழுதவும். ஆங்கில எழுத்துகளில் Tanglish ஆக எழுத வேண்டாம். மொழிபெயர்க்க வேண்டாம். பேச்சில் இல்லாத சொற்களைச் சேர்க்க வேண்டாம்.'
+          : whisperLanguage === 'en'
+            ? 'The speech is English. Transcribe in English. Do not translate.'
+            : whisperLanguage === 'hi'
+              ? 'The speech is Hindi. Transcribe in Devanagari script. Do not translate.'
+              : 'Transcribe accurately in the original language and script. Support Tamil, English, Hindi and Tanglish. Do not translate.'
+      );
+
+      const response = await fetch(
+        'https://api.groq.com/openai/v1/audio/transcriptions',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + apiKey
+          },
+          body: form,
+          signal: AbortSignal.timeout(45000)
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        console.error('[Voice Demo] Groq transcription failed:', response.status);
+        return res.status(502).json({
+          ok: false,
+          message: data.error?.message || 'Groq transcription failed.'
+        });
+      }
+
+      console.info(
+        `[Voice Demo] selected=${selectedVoiceLanguage} detected=${data.language || 'unknown'} mime=${mime} bytes=${audio.length}`
+      );
+
+      const transcript = String(data.text || '').trim();
+      if (!transcript) {
+        return res.status(422).json({
+          ok: false,
+          message: 'No speech detected. Please try recording again.'
+        });
+      }
+
+      let finalTranscript = transcript;
+      let transcriptProvider = 'Groq Whisper';
+
+      // Tamil-only script correction for this voice demo.
+      if (whisperLanguage === 'ta') {
+        try {
+          const correctionResponse = await fetch(
+            'https://api.groq.com/openai/v1/chat/completions',
+            {
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer ' + apiKey,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                model: 'openai/gpt-oss-20b',
+                reasoning_effort: 'low',
+                include_reasoning: false,
+                messages: [
+                  {
+                    role: 'system',
+                    content: 'You are a Tamil speech transcription script converter. Convert the supplied Tamil speech transcript into natural Tamil script. The input may be Tanglish written in Latin letters or Tamil sounds written in another script. Preserve the spoken sounds and original words as closely as possible. Do not translate, summarize, answer, explain, or add new information. Do not guess missing words. Return only the Tamil-script transcript. If a word is unclear, preserve its closest phonetic form in Tamil script.'
+                  },
+                  {
+                    role: 'user',
+                    content: 'Convert this Tamil speech transcript into Tamil script only:\n' + transcript
+                  }
+                ],
+                temperature: 0.1,
+                max_completion_tokens: 1024
+              }),
+              signal: AbortSignal.timeout(15000)
+            }
+          );
+
+          const correctionData = await correctionResponse.json().catch(() => ({}));
+          const corrected = String(
+            correctionData.choices?.[0]?.message?.content || ''
+          ).trim();
+
+          if (correctionResponse.ok && corrected) {
+            finalTranscript = corrected;
+            transcriptProvider = 'Groq Whisper + Tamil Script Correction';
+          } else {
+            const choice = correctionData.choices?.[0];
+            console.warn('[Voice Demo] Tamil correction diagnostic:', {
+              status: correctionResponse.status,
+              finishReason: choice?.finish_reason || 'unknown',
+              choicesCount: correctionData.choices?.length || 0,
+              messageKeys: Object.keys(choice?.message || {}),
+              contentLength: String(choice?.message?.content || '').length,
+              reasoningLength: String(choice?.message?.reasoning || '').length,
+              completionTokens: correctionData.usage?.completion_tokens || 0,
+              error: String(correctionData.error?.message || correctionData.message || '').slice(0, 300)
+            });
+          }
+        } catch (correctionError) {
+          console.warn('[Voice Demo] Tamil correction error:', correctionError.message);
+        }
+      }
+
+      return res.json({
+        ok: true,
+        transcript: finalTranscript,
+        provider: transcriptProvider
+      });
+    } catch (error) {
+      console.error('[Voice Demo] Transcription error:', error.message);
+      return res.status(500).json({
+        ok: false,
+        message: 'Voice transcription failed. Please try again.'
+      });
+    }
+  }
+);
+// END SK_GROQ_VOICE_DEMO_TRANSCRIBE_V1
 
 app.listen(PORT,()=>console.log(`🤖 41 OPTIONS WHATSAPP MENU http://localhost:${PORT} - OK`));
