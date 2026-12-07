@@ -5096,13 +5096,70 @@ async function skElevenLabsTextToOggOpus(text) {
   }
 }
 
+// SK_WHATSAPP_SARVAM_TTS_V1
+async function skSarvamTextToOggOpus(text) {
+  const apiKey = process.env.SARVAM_API_KEY;
+  if (!apiKey) throw new Error('Sarvam API key unavailable.');
+
+  const response = await fetch('https://api.sarvam.ai/text-to-speech', {
+    method: 'POST',
+    headers: {
+      'api-subscription-key': apiKey,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      text: String(text || '').slice(0, 1200),
+      model: 'bulbul:v3',
+      speaker: 'vijay',
+      language_code: 'ta-IN',
+      speech_sample_rate: 24000,
+      output_audio_codec: 'opus'
+    }),
+    signal: AbortSignal.timeout(90000)
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      `Sarvam TTS failed: HTTP ${response.status} - ${
+        data.error?.message || data.message || 'Unknown error'
+      }`
+    );
+  }
+
+  if (!data.audios?.[0]) {
+    throw new Error('Sarvam TTS returned no audio.');
+  }
+
+  const ogg = Buffer.from(data.audios[0], 'base64');
+
+  if (
+    ogg.length < 100 ||
+    ogg.length > 16 * 1024 * 1024 ||
+    ogg.toString('ascii', 0, 4) !== 'OggS'
+  ) {
+    throw new Error('Invalid Sarvam OGG audio.');
+  }
+
+  return ogg;
+}
+// END SK_WHATSAPP_SARVAM_TTS_V1
+
 async function skWhatsAppTextToOggOpus(text) {
+  try {
+    return await skSarvamTextToOggOpus(text);
+  } catch (error) {
+    console.warn('[WA Sarvam TTS fallback]', error.message);
+  }
+
   try {
     return await skElevenLabsTextToOggOpus(text);
   } catch (error) {
     console.warn('[WA ElevenLabs fallback]', error.message);
-    return await skGeminiTextToOggOpus(text);
   }
+
+  return await skGeminiTextToOggOpus(text);
 }
 // END SK_WHATSAPP_ELEVENLABS_TTS_V1
 
@@ -6328,7 +6385,7 @@ async function skHandleWhatsAppCallEvent(call, metadata) {
     try {
       const api = new LiveKitAPI();
       await api.connector.disconnectWhatsAppCall(
-        callId, WA_TOKEN || '', 'USER_INITIATED'
+        callId, '', 1
       );
       console.log('[WA call] Terminated', callId.slice(-6));
     } catch (err) {
