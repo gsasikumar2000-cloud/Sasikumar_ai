@@ -11505,7 +11505,7 @@ app.post('/api/executive-ai', async (req, res) => {
 
   // GOLD ACCURACY: supply verified local API data for gold/loan questions.
   const isExecutiveGoldPriceQuery =
-    /(?:\\b(?:gold|silver|bullion)\\b.{0,45}\\b(?:price|rate|today|now|live|current|spot)\\b|\\b(?:price|rate|today|now|live|current|spot)\\b.{0,45}\\b(?:gold|silver|bullion)\\b|(?:இன்றைய|தற்போதைய|நேரடி)?\\s*(?:தங்கம்|வெள்ளி)\\s*(?:விலை|ரேட்|மதிப்பு)|(?:விலை|ரேட்)\\s*(?:இன்று|இப்பொழுது|தற்போது)?\\s*(?:தங்கம்|வெள்ளி))/i.test(message);
+    /(?:\b(?:gold|silver|bullion)\b.{0,45}\b(?:price|rate|today|now|live|current|spot)\b|\b(?:price|rate|today|now|live|current|spot)\b.{0,45}\b(?:gold|silver|bullion)\b|(?:இன்றைய|தற்போதைய|நேரடி|இன்று)?\s*(?:தங்கம்|தங்கத்தின்|தங்க|வெள்ளி|வெள்ளியின்)\s*(?:விலை|ரேட்|மதிப்பு)|(?:விலை|ரேட்|மதிப்பு)\s*(?:இன்று|இன்றைய|இப்பொழுது|தற்போது)?\s*(?:தங்கம்|தங்கத்தின்|தங்க|வெள்ளி|வெள்ளியின்))/i.test(message);
 
   if (isExecutiveGoldPriceQuery) {
     try {
@@ -11526,7 +11526,7 @@ app.post('/api/executive-ai', async (req, res) => {
           '\\nUpdated at: ' + String(gold.updatedAt || 'Not provided') +
           '\\nFallback used: ' + String(Boolean(gold.fallbackUsed)) +
           '\\nCached response: ' + String(Boolean(gold.cached)) +
-          '\\nIMPORTANT PRICE PRIORITY: Use these API 24K and 22K values for the current reference-price calculation. Do not replace them with prices from web search snippets, old articles or videos. State the API update time and source. If the API data is unavailable, do not invent a current price. These are not confirmed IBJA rates or a bank gold-loan valuation. Do not call them an official lending price. For loan estimates, state the assumed eligible value and LTV separately; actual lender valuation and applicable RBI rules may differ. Never invent a current USD/INR rate.';
+          "\\nIMPORTANT PRICE PRIORITY: Use these API 24K and 22K values for the current reference-price calculation. Do not replace them with prices from web search snippets, old articles or videos. State the API update time and source. If the API data is unavailable, do not invent a current price. These are not confirmed IBJA rates or a bank gold-loan valuation. Do not call them an official lending price. For loan estimates, state the assumed eligible value and LTV separately; actual lender valuation and applicable RBI rules may differ. Never invent a current USD/INR rate. GOLD WEIGHT AND PRICE ACCURACY RULES: 1 sovereign (\u0b9a\u0bb5\u0bb0\u0ba9\u0bcd) = exactly 8 grams; 1 gram = 0.125 sovereign; 10 grams = 1.25 sovereign. Never say 1 sovereign = 1/4 gram or 1 gram = 4 sovereign. When asked for sovereign price, calculate API per-gram rate multiplied by 8 and clearly label the result as an approximate reference value. Use the supplied API 22K rate for 22K sovereign calculations and the matching karat API rate for other karats. Never mix different websites' prices with API rates. Do not describe a previous-day article as today's live price. Clearly distinguish API reference price from Chennai retail/jewellery selling price, GST, making charges, IBJA rate and bank gold-loan valuation. If source or update time is missing, say so honestly.";
       } else {
         executiveMessage +=
           '\\n\\nGOLD API STATUS: Live gold data is unavailable or incomplete. Do not invent current gold prices. Ask the user to retry or provide a verified rate.';
