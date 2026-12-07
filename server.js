@@ -31,6 +31,7 @@ import { searchKnowledge } from './lib/knowledge-base.js';
 import { searchSharedKnowledge } from './lib/shared-knowledge.js';
 import { syncNasaKnowledge } from './lib/nasa-knowledge.js';
 import { syncLaunchLibraryKnowledge } from './lib/launch-knowledge.js';
+import { syncGitHubKnowledge } from './lib/github-knowledge.js';
 import { searchDataGov } from './lib/datagov.js';
 import { registerWasabiRoutes } from './lib/wasabi-storage.js';
 const execFileAsync = promisify(execFile);
@@ -14319,6 +14320,58 @@ app.post('/api/admin/launch-library-2/sync', auth.requireAdmin, async (req, res)
   }
 });
 // END SK_LAUNCH_LIBRARY_2_ADMIN_SYNC_V1
+
+// SK_GITHUB_ADMIN_SYNC_V1
+let skGitHubSyncInProgress = false;
+let skGitHubLastSyncAt = 0;
+
+app.post('/api/admin/github/sync', auth.requireAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  if (skGitHubSyncInProgress) {
+    return res.status(409).json({
+      ok: false,
+      message: 'GitHub sync is already running.'
+    });
+  }
+
+  const remaining = 15 * 60 * 1000 - (Date.now() - skGitHubLastSyncAt);
+  if (remaining > 0) {
+    return res.status(429).json({
+      ok: false,
+      message: 'Please wait before running GitHub sync again.',
+      retryAfterSeconds: Math.ceil(remaining / 1000)
+    });
+  }
+
+  skGitHubSyncInProgress = true;
+
+  try {
+    const owner = String(req.body?.owner || '').trim();
+    const repo = String(req.body?.repo || '').trim();
+
+    if (!owner || !repo) {
+      return res.status(400).json({
+        ok: false,
+        message: 'GitHub owner and repository are required.'
+      });
+    }
+
+    const result = await syncGitHubKnowledge({ owner, repo });
+    skGitHubLastSyncAt = Date.now();
+    return res.json(result);
+  } catch (error) {
+    console.error('[GitHub Admin Sync]', error.message);
+    return res.status(502).json({
+      ok: false,
+      message: 'GitHub sync failed. Check server logs.'
+    });
+  } finally {
+    skGitHubSyncInProgress = false;
+  }
+});
+// END SK_GITHUB_ADMIN_SYNC_V1
+
 
 
 
