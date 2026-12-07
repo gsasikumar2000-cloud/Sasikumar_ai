@@ -29,6 +29,7 @@ import ExcelJS from 'exceljs';
 import { registerKnowledgeRoutes } from './lib/knowledge-routes.js';
 import { searchKnowledge } from './lib/knowledge-base.js';
 import { searchSharedKnowledge } from './lib/shared-knowledge.js';
+import { syncNasaKnowledge } from './lib/nasa-knowledge.js';
 import { searchDataGov } from './lib/datagov.js';
 import { registerWasabiRoutes } from './lib/wasabi-storage.js';
 const execFileAsync = promisify(execFile);
@@ -14177,6 +14178,48 @@ const auth = createAuthMiddleware(jobDbPool);
 registerAuthRoutes(app, jobDbPool, auth);
 registerMartRoutes(app, jobDbPool, auth);
 registerWasabiRoutes(app, jobDbPool, auth);
+
+// SK_NASA_ADMIN_SYNC_V1
+let skNasaSyncInProgress = false;
+let skNasaLastSyncAt = 0;
+
+app.post('/api/admin/nasa/sync', auth.requireAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  if (skNasaSyncInProgress) {
+    return res.status(409).json({
+      ok: false,
+      message: 'NASA sync is already running.'
+    });
+  }
+
+  const remaining = 60000 - (Date.now() - skNasaLastSyncAt);
+  if (remaining > 0) {
+    return res.status(429).json({
+      ok: false,
+      message: 'Please wait before running NASA sync again.',
+      retryAfterSeconds: Math.ceil(remaining / 1000)
+    });
+  }
+
+  skNasaSyncInProgress = true;
+
+  try {
+    const result = await syncNasaKnowledge();
+    skNasaLastSyncAt = Date.now();
+    return res.json(result);
+  } catch (error) {
+    console.error('[NASA Admin Sync]', error.message);
+    return res.status(502).json({
+      ok: false,
+      message: 'NASA sync failed. Check server logs.'
+    });
+  } finally {
+    skNasaSyncInProgress = false;
+  }
+});
+// END SK_NASA_ADMIN_SYNC_V1
+
 
 // SKAI_REALTIME_VOICE_TOKEN_V1
 const skRealtimeTokenRequests = new Map();
