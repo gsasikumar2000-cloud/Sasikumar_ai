@@ -30,6 +30,7 @@ import { registerKnowledgeRoutes } from './lib/knowledge-routes.js';
 import { searchKnowledge } from './lib/knowledge-base.js';
 import { searchSharedKnowledge } from './lib/shared-knowledge.js';
 import { syncNasaKnowledge } from './lib/nasa-knowledge.js';
+import { syncLaunchLibraryKnowledge } from './lib/launch-knowledge.js';
 import { searchDataGov } from './lib/datagov.js';
 import { registerWasabiRoutes } from './lib/wasabi-storage.js';
 const execFileAsync = promisify(execFile);
@@ -14276,6 +14277,49 @@ app.post('/api/admin/nasa/sync', auth.requireAdmin, async (req, res) => {
   }
 });
 // END SK_NASA_ADMIN_SYNC_V1
+
+// SK_LAUNCH_LIBRARY_2_ADMIN_SYNC_V1
+let skLaunchLibrarySyncInProgress = false;
+let skLaunchLibraryLastSyncAt = 0;
+
+app.post('/api/admin/launch-library-2/sync', auth.requireAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  if (skLaunchLibrarySyncInProgress) {
+    return res.status(409).json({
+      ok: false,
+      message: 'Launch Library 2 sync is already running.'
+    });
+  }
+
+  const remaining = 15 * 60 * 1000 - (Date.now() - skLaunchLibraryLastSyncAt);
+
+  if (remaining > 0) {
+    return res.status(429).json({
+      ok: false,
+      message: 'Please wait before running Launch Library 2 sync again.',
+      retryAfterSeconds: Math.ceil(remaining / 1000)
+    });
+  }
+
+  skLaunchLibrarySyncInProgress = true;
+
+  try {
+    const result = await syncLaunchLibraryKnowledge();
+    skLaunchLibraryLastSyncAt = Date.now();
+    return res.json(result);
+  } catch (error) {
+    console.error('[Launch Library 2 Admin Sync]', error.message);
+    return res.status(502).json({
+      ok: false,
+      message: 'Launch Library 2 sync failed. Check server logs.'
+    });
+  } finally {
+    skLaunchLibrarySyncInProgress = false;
+  }
+});
+// END SK_LAUNCH_LIBRARY_2_ADMIN_SYNC_V1
+
 
 
 // SKAI_REALTIME_VOICE_TOKEN_V1
