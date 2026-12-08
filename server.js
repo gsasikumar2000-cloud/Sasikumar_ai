@@ -6404,7 +6404,7 @@ async function skHandleWhatsAppCallEvent(call, metadata) {
     try {
       const api = new LiveKitAPI();
       await api.connector.disconnectWhatsAppCall(
-        callId, '', 1
+        callId, WA_TOKEN, 1
       );
       console.log('[WA call] Terminated', callId.slice(-6));
     } catch (err) {
