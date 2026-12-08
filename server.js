@@ -3262,10 +3262,13 @@ if (searchCategory !== 'IMAGE' && query) {
   try {
     const githubKnowledgeQuery =
       /\b(?:github|repository|repo|readme|latest\s+release)\b/i.test(query);
+    const founderKnowledgeQuery =
+      /\b(?:founder|company|profession|gold\s+appraiser|PHOBS\s+TECHNOLOGY)\b/i.test(query) ||
+      /நிறுவனர்|நிறுவனம்|தொழில்|பணி/.test(query);
 
     const sharedResults = await searchSharedKnowledge(
       query,
-      githubKnowledgeQuery ? 10 : 3
+      (githubKnowledgeQuery || founderKnowledgeQuery) ? 10 : 3
     );
 
     const githubResults = githubKnowledgeQuery
@@ -3274,9 +3277,23 @@ if (searchCategory !== 'IMAGE' && query) {
         )
       : [];
 
+    const founderProfiles = founderKnowledgeQuery
+      ? sharedResults.filter(item =>
+          /founder profile|user-provided founder profile|PHOBS TECHNOLOGY|Gold Appraiser/i
+            .test([item.title || '', item.source || '', item.content || ''].join(' '))
+        )
+      : [];
+    const officialFounderProfile = founderProfiles.filter(item =>
+      String(item.source || '') === 'SASIKUMAR AI Official Founder Profile'
+    );
+
     const selectedSharedResults = githubResults.length
       ? githubResults.slice(0, 4)
-      : sharedResults.slice(0, 3);
+      : officialFounderProfile.length
+        ? officialFounderProfile.slice(0, 1)
+        : founderProfiles.length
+          ? founderProfiles.slice(0, 1)
+          : sharedResults.slice(0, 3);
 
     if (selectedSharedResults.length) {
       userContent +=
@@ -17555,7 +17572,7 @@ async function skCentralBrainReply(options = {}) {
 
   // SK_TELEGRAM_TURSO_SHARED_KNOWLEDGE_V1
   let telegramSharedKnowledgeContext = '';
-  if (source === 'telegram' && !medicalMode) {
+  if ((source === 'telegram' || source === 'website') && !medicalMode) {
     try {
       const sharedResults = await searchSharedKnowledge(message, 10);
       const githubQuery = /\b(?:github|repository|repo|readme|latest\s+release|nodejs)\b/i.test(message);
@@ -17570,16 +17587,16 @@ async function skCentralBrainReply(options = {}) {
           .filter(item => /^GITHUB:/i.test(String(item.source || '')))
           .slice(0, 4);
       } else if (founderQuery) {
-        selectedResults = sharedResults
-          .filter(item =>
-            /founder profile|user-provided founder profile|PHOBS TECHNOLOGY|Gold Appraiser/i
-              .test([
-                item.title || '',
-                item.source || '',
-                item.content || ''
-              ].join(' '))
-          )
-          .slice(0, 3);
+        const founderProfiles = sharedResults.filter(item =>
+          /founder profile|user-provided founder profile|PHOBS TECHNOLOGY|Gold Appraiser/i
+            .test([item.title || '', item.source || '', item.content || ''].join(' '))
+        );
+        const officialFounderProfile = founderProfiles.filter(item =>
+          String(item.source || '') === 'SASIKUMAR AI Official Founder Profile'
+        );
+        selectedResults = officialFounderProfile.length
+          ? officialFounderProfile.slice(0, 1)
+          : founderProfiles.slice(0, 1);
       }
 
       if (selectedResults.length) {
