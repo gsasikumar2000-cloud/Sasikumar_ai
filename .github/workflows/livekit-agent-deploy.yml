@@ -2,6 +2,12 @@ name: SASIKUMAR AI LiveKit Agent
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'livekit-agent/**'
+      - '.github/workflows/livekit-agent-deploy.yml'
 
 permissions:
   contents: read
