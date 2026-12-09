@@ -101,12 +101,17 @@ VOICE STYLE
         if not question:
             return
 
+        # Keep recent conversation only to control Groq token usage.
+        turn_ctx.truncate(max_items=6)
+
         reference_parts = []
 
         try:
             reference = await get_shared_knowledge(question)
             if reference:
-                reference_parts.append(reference)
+                reference_text = str(reference).strip()
+                if reference_text:
+                    reference_parts.append(reference_text[:3500])
         except Exception as error:
             logger.warning(
                 "Shared knowledge lookup failed: %s",
@@ -117,7 +122,9 @@ VOICE STYLE
             try:
                 live_gold = await get_live_gold_rates()
                 if live_gold:
-                    reference_parts.append(live_gold)
+                    gold_text = str(live_gold).strip()
+                    if gold_text:
+                        reference_parts.append(gold_text[:1200])
                 else:
                     logger.warning("Live gold rate was unavailable.")
             except Exception as error:
