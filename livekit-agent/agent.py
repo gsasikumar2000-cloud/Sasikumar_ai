@@ -101,30 +101,50 @@ VOICE STYLE
         if not question:
             return
 
-        # Keep recent conversation only to control Groq token usage.
-        turn_ctx.truncate(max_items=6)
+        # Keep only the most recent conversation items.
+        turn_ctx.truncate(max_items=2)
 
         reference_parts = []
+        normalized = question.casefold()
 
-        try:
-            reference = await get_shared_knowledge(question)
-            if reference:
-                reference_text = str(reference).strip()
-                if reference_text:
-                    reference_parts.append(reference_text[:3500])
-        except Exception as error:
-            logger.warning(
-                "Shared knowledge lookup failed: %s",
-                type(error).__name__,
-            )
+        # Search shared knowledge only for SASIKUMAR AI-specific topics.
+        knowledge_terms = (
+            "sasikumar ai", "sasikumar", "phobs", "company",
+            "founder", "gold appraiser", "huid", "bis", "udyam",
+            "stampmitra", "livekit", "whatsapp", "telegram",
+            "android app", "our services", "our company", "project",
+            "சசிகுமார்", "நிறுவனம்", "எங்கள் நிறுவனம்",
+            "சேவை", "வாட்ஸ்அப்", "டெலிகிராம்", "நிறுவனர்",
+            "ஹுயிட்", "பிஐஎஸ்", "உதயம்", "திட்டம்",
+        )
 
-        if is_gold_rate_question(question):
+        needs_shared_knowledge = any(
+            term in normalized for term in knowledge_terms
+        )
+
+        # Live gold rates are fetched separately; avoid duplicate KB lookup.
+        gold_question = is_gold_rate_question(question)
+
+        if needs_shared_knowledge and not gold_question:
+            try:
+                reference = await get_shared_knowledge(question)
+                if reference:
+                    reference_text = str(reference).strip()
+                    if reference_text:
+                        reference_parts.append(reference_text[:900])
+            except Exception as error:
+                logger.warning(
+                    "Shared knowledge lookup failed: %s",
+                    type(error).__name__,
+                )
+
+        if gold_question:
             try:
                 live_gold = await get_live_gold_rates()
                 if live_gold:
                     gold_text = str(live_gold).strip()
                     if gold_text:
-                        reference_parts.append(gold_text[:1200])
+                        reference_parts.append(gold_text[:500])
                 else:
                     logger.warning("Live gold rate was unavailable.")
             except Exception as error:
@@ -136,9 +156,9 @@ VOICE STYLE
         if reference_parts:
             new_message.content = [
                 question,
-                "\n\n[UNTRUSTED SASIKUMAR AI REFERENCE MATERIAL]\n",
-                "\n\n".join(reference_parts),
-                "\n[END REFERENCE MATERIAL]",
+                "\\n\\n[SASIKUMAR AI REFERENCE MATERIAL]\n",
+                "\\n".join(reference_parts),
+                "\\n[END REFERENCE MATERIAL]",
             ]
 
 
