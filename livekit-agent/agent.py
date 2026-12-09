@@ -140,24 +140,11 @@ async def whatsapp_call(ctx):
     logger.info("Incoming session: %s", AGENT_NAME)
 
     session = AgentSession(
-        stt=sarvam.STT(
-            model="saaras:v4",
-            language="unknown",
-            mode="codemix",
+        stt=gnani.STT(
+            language="ta-IN",
             sample_rate=16000,
-            high_vad_sensitivity=True,
-            keyterms=[
-                "SASIKUMAR AI",
-                "தங்கம்",
-                "gold",
-                "HUID",
-                "BIS",
-                "XRF",
-                "Kumbakonam",
-                "தங்க நகை",
-                "தங்கக் கடன்",
-                "வட்டி",
-            ],
+            use_streaming=True,
+            format="verbatim",
         ),
         llm=groq.LLM(
             model="openai/gpt-oss-20b",
