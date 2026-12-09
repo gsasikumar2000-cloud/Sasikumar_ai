@@ -3,7 +3,7 @@ import re
 import unicodedata
 
 from livekit.agents import Agent, AgentServer, AgentSession, cli
-from livekit.plugins import groq, sarvam
+from livekit.plugins import gnani, groq, sarvam
 from knowledge import get_shared_knowledge
 from gold_rate import get_live_gold_rates
 
@@ -162,13 +162,13 @@ async def whatsapp_call(ctx):
         llm=groq.LLM(
             model="openai/gpt-oss-20b",
         ),
-        tts=sarvam.TTS(
-            target_language_code="ta-IN",
-            model="bulbul:v3",
-            speaker="aditya",
-            speech_sample_rate=22050,
-            pace=1.0,
-            output_audio_codec="mp3",
+        tts=gnani.TTS(
+            model="timbre-v3.0",
+            voice="Shubham",
+            language="ta-IN",
+            speed=1.0,
+            sample_rate=22050,
+            synthesize_method="websocket",
         ),
     )
 
