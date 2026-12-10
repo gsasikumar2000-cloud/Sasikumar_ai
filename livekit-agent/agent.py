@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import unicodedata
@@ -162,6 +163,7 @@ VOICE STYLE
             ]
 
 
+
 @server.rtc_session(agent_name=AGENT_NAME)
 async def whatsapp_call(ctx):
     logger.info("Incoming session: %s", AGENT_NAME)
@@ -186,13 +188,150 @@ async def whatsapp_call(ctx):
         ),
     )
 
+    reminder_task = None
+    reminder_speech = None
+    reminder_enabled = False
+    reminder_playing = False
+    user_speaking = False
+    agent_busy = False
+    shutting_down = False
+
+    def cancel_reminder():
+        nonlocal reminder_task, reminder_speech, reminder_playing
+
+        speech = reminder_speech
+        reminder_speech = None
+
+        if speech is not None and not speech.done():
+            try:
+                speech.interrupt()
+            except Exception as error:
+                logger.debug("Reminder audio stop: %s", type(error).__name__)
+
+        task = reminder_task
+        reminder_task = None
+        reminder_playing = False
+
+        if task is not None and not task.done():
+            task.cancel()
+
+    async def reminder_loop():
+        nonlocal reminder_task, reminder_speech, reminder_playing
+
+        current_task = asyncio.current_task()
+        active_speech = None
+
+        try:
+            while not shutting_down:
+                await asyncio.sleep(5)
+
+                if shutting_down or user_speaking or agent_busy:
+                    return
+
+                reminder_playing = True
+                try:
+                    active_speech = session.say(
+                        "எப்படி தங்களுக்கு உதவி செய்யவேண்டும்?",
+                        allow_interruptions=True,
+                        add_to_chat_ctx=False,
+                    )
+                    reminder_speech = active_speech
+
+                    if shutting_down or user_speaking or agent_busy:
+                        active_speech.interrupt()
+                        return
+
+                    await active_speech.wait_for_playout()
+
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    logger.warning(
+                        "Silence reminder failed: %s",
+                        type(error).__name__,
+                    )
+                finally:
+                    if reminder_speech is active_speech:
+                        reminder_speech = None
+                    reminder_playing = False
+
+                if user_speaking or agent_busy or shutting_down:
+                    return
+
+        except asyncio.CancelledError:
+            raise
+        finally:
+            if reminder_task is current_task:
+                reminder_task = None
+            if reminder_speech is active_speech:
+                reminder_speech = None
+            reminder_playing = False
+
+    def start_reminder():
+        nonlocal reminder_task
+
+        if shutting_down or not reminder_enabled:
+            return
+        if user_speaking or agent_busy:
+            return
+        if reminder_task is None or reminder_task.done():
+            reminder_task = asyncio.create_task(reminder_loop())
+
+    @session.on("user_state_changed")
+    def on_user_state_changed(ev):
+        nonlocal user_speaking
+
+        if ev.new_state == "speaking":
+            user_speaking = True
+            cancel_reminder()
+            logger.info("Caller speech detected; silence reminder stopped.")
+        else:
+            user_speaking = False
+            start_reminder()
+
+    @session.on("agent_state_changed")
+    def on_agent_state_changed(ev):
+        nonlocal agent_busy
+
+        agent_busy = ev.new_state in ("thinking", "speaking")
+
+        if ev.new_state == "thinking":
+            cancel_reminder()
+        elif ev.new_state == "speaking":
+            if not reminder_playing:
+                cancel_reminder()
+        else:
+            start_reminder()
+
+    @session.on("close")
+    def handle_session_close(*_args):
+        nonlocal shutting_down
+
+        shutting_down = True
+        cancel_reminder()
+        logger.info("Session closed; silence reminder stopped.")
+
+    async def stop_reminder():
+        nonlocal shutting_down
+
+        shutting_down = True
+        cancel_reminder()
+
+    ctx.add_shutdown_callback(stop_reminder)
+
     await session.start(
         room=ctx.room,
         agent=SasikumarAssistant(),
     )
-    await session.generate_reply(
+
+    greeting = session.generate_reply(
         instructions="Greet the caller briefly in natural Tamil."
     )
+    await greeting.wait_for_playout()
+
+    reminder_enabled = True
+    start_reminder()
+    logger.info("5-second silence reminder enabled.")
 
 
 if __name__ == "__main__":
