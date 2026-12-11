@@ -9252,7 +9252,8 @@ if (mp3SearchRequested) {
           ? '\n\n🖼️ Related Gallery: Comedy • Animation • Animal Memes'
           : '';
 
-        const caption = ('🤖 SASIKUMAR AI\n' + answerText + comedyGalleryLabel).substring(0, 1000);
+        let caption = ('🤖 SASIKUMAR AI\n' + answerText + comedyGalleryLabel).substring(0, 1000);
+  let waVoiceReplyText = answerText;
 
         // SK_WHATSAPP_AI_POSTER_ROUTE_V1
         const wantsPoster =
@@ -9288,7 +9289,28 @@ if (mp3SearchRequested) {
           /\b(god|deity|krishna|murugan|ganesha|vinayagar|jesus)\s+(image|picture|photo|poster|wallpaper)\b/i.test(trimmed) ||
           /படம்\s*(உருவாக்கு|செய்|வேண்டும்|தயார்|அனுப்பு)|போஸ்டர்\s*(உருவாக்கு|செய்|வேண்டும்|தயார்|அனுப்பு)|படம் உருவாக்கி|கடவுள் படம்|சாமி படம்|முருகன் படம்|விநாயகர் படம்/i.test(trimmed));
 
-        if (wantsImage) {
+
+// Translate only ordinary text replies; preserve image/poster workflows.
+if (!wantsImage && !isWelcome && trimmed && answerText.trim()) {
+  const waLanguageResult = await skWhatsAppTranslateAndExplain(
+    trimmed,
+    answerText
+  );
+
+  if (waLanguageResult) {
+    waVoiceReplyText = waLanguageResult.finalReplyInCustomerLanguage;
+    caption = (
+      '🤖 SASIKUMAR AI\n' +
+      '🌐 தமிழ் மொழிபெயர்ப்பு: ' + waLanguageResult.tamilTranslation + '\n' +
+      '💡 தமிழ் அர்த்தம்: ' + waLanguageResult.meaningTamil + '\n' +
+      '🤖 AI பதில் (' + waLanguageResult.detectedLanguage + '): ' +
+      waLanguageResult.finalReplyInCustomerLanguage +
+      comedyGalleryLabel
+    ).slice(0, 1000);
+  }
+}
+
+if (wantsImage) {
           try {
             let generated;
             let galleryImages = null;
@@ -9574,7 +9596,7 @@ if (mp3SearchRequested) {
             });
           }
           // SK_WHATSAPP_ELEVENLABS_VOICE_REPLY_V1
-          const waVoiceText = String(answerText || '').trim();
+          const waVoiceText = String(waVoiceReplyText || answerText || '').trim();
           const skipWaVoice =
             isWelcome ||
             waVoiceText.startsWith('📍 GOOGLE MAPS') ||
@@ -10131,6 +10153,75 @@ function skFilterFreshNewsResults(items, query = '') {
     .slice(0, 5);
 }
 
+
+
+// SK_WHATSAPP_CUSTOMER_LANGUAGE_TRANSLATION_V1
+async function skWhatsAppTranslateAndExplain(customerMessage, aiReply) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const original = String(customerMessage || '').trim().slice(0, 2500);
+  const answer = String(aiReply || '').trim().slice(0, 2500);
+  if (!apiKey || !original || !answer) return null;
+
+  try {
+    const response = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=' + encodeURIComponent(apiKey),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [{
+              text:
+                'Detect the customer language. Return JSON fields: detectedLanguage, tamilTranslation, meaningTamil, finalReplyInCustomerLanguage. ' +
+                'Translate the customer message into natural Tamil. Explain its meaning briefly in simple Tamil. ' +
+                'Rewrite the supplied AI reply in the exact language used by the customer. ' +
+                'Preserve facts, names, numbers, warnings and intent. Do not add facts. ' +
+                'Keep translation within 280 characters, meaning within 220, and final reply within 420. ' +
+                'Return only valid JSON. Customer message:\n' + original +
+                '\nExisting AI reply:\n' + answer
+            }]
+          }],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 1200,
+            responseMimeType: 'application/json'
+          }
+        }),
+        signal: AbortSignal.timeout(20000)
+      }
+    );
+
+    if (!response.ok) {
+      console.warn('[WA language translation] Gemini HTTP', response.status);
+      return null;
+    }
+
+    const data = await response.json();
+    const raw = data?.candidates?.[0]?.content?.parts
+      ?.map(part => part.text || '').join('').trim();
+    if (!raw) return null;
+
+    const result = JSON.parse(raw);
+    const detectedLanguage = String(result.detectedLanguage || '').trim();
+    const tamilTranslation = String(result.tamilTranslation || '').trim();
+    const meaningTamil = String(result.meaningTamil || '').trim();
+    const finalReplyInCustomerLanguage =
+      String(result.finalReplyInCustomerLanguage || '').trim();
+
+    if (!detectedLanguage || !tamilTranslation ||
+        !meaningTamil || !finalReplyInCustomerLanguage) return null;
+
+    return {
+      detectedLanguage: detectedLanguage.slice(0, 60),
+      tamilTranslation: tamilTranslation.slice(0, 280),
+      meaningTamil: meaningTamil.slice(0, 220),
+      finalReplyInCustomerLanguage: finalReplyInCustomerLanguage.slice(0, 420)
+    };
+  } catch (error) {
+    console.warn('[WA language translation]', error.message);
+    return null;
+  }
+}
 
 async function skTranslateNewsArticlesToTamil(items) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
