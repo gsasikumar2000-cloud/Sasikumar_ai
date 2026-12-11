@@ -3269,7 +3269,7 @@ let liveSearchResults = [];
   const msmeExpertInstructions = /\b(?:msme|udyam|micro enterprise|small enterprise|medium enterprise)\b|குறு தொழில்|சிறு தொழில்|நடுத்தர தொழில்|எம்எஸ்எம்இ/i.test(query)
     ? ' MSME RULE: Always use the revised Indian MSME classification effective 1 April 2025. Micro: investment up to Rs 2.5 crore AND turnover up to Rs 10 crore. Small: investment up to Rs 25 crore AND turnover up to Rs 100 crore. Medium: investment up to Rs 125 crore AND turnover up to Rs 500 crore. Both investment and turnover criteria apply. Never give the old Rs 25 lakh Micro limit. Explain in the user language. For registration, refer to https://udyamregistration.gov.in/. Do not invent fees or benefits.'
     : '';
-  const systemPrompt = baseSystemPrompt + excelExpertInstructions + goldExpertInstructions + msmeExpertInstructions;
+  let systemPrompt = baseSystemPrompt + excelExpertInstructions + goldExpertInstructions + msmeExpertInstructions;
   let userContent = aiContext
     ? aiContext + '\n\nUser question:\n' + query
     : query;
@@ -3321,6 +3321,9 @@ if (searchCategory !== 'IMAGE' && query) {
           '\nContent: ' + String(item.content || '').slice(0, 1400)
         ).join('\n\n') +
         '\n\nUse these records only when relevant. If they do not answer the question, do not invent missing facts.';
+      if (founderKnowledgeQuery && officialFounderProfile.length) {
+        systemPrompt += ' OFFICIAL FOUNDER PROFILE AUTHORITY: The SASIKUMAR AI Official Founder Profile supplied in shared knowledge is the authoritative source for founder identity, company, profession and work location. Treat its exact details as verified reference data. Do not replace, contradict, mix with or invent older or unrelated founder/company details. Use only the supplied official record for these facts. If the record does not contain an answer, say it is not specified. Answer in the user language.';
+      }
     }
   } catch (sharedKnowledgeError) {
     console.warn('[WhatsApp Turso Shared Knowledge] Search failed:', sharedKnowledgeError.message);
