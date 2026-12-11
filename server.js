@@ -292,12 +292,10 @@ app.use((req,res,next)=>{
   next();
 });
 
-if (jobDbPool) {
-  registerKnowledgeRoutes(app, jobDbPool);
-  console.log('[Knowledge Base] Routes registered');
-} else {
-  console.warn('[Knowledge Base] Database unavailable; routes not registered');
-}
+registerKnowledgeRoutes(app, jobDbPool, {
+  answerWithAI: skKnowledgeAnswerWithAI
+});
+console.log('[Knowledge Base] PostgreSQL + Turso routes registered');
 
 const publicPath = path.join(__dirname,'public');
 const WA_TOKEN = process.env.WHATSAPP_TOKEN || '';
@@ -11441,6 +11439,69 @@ async function skExecutiveCloudflare(message, language) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+
+async function skKnowledgeAnswerWithAI(message, language) {
+  const apiKey = process.env.GROQ_API_KEY;
+
+  if (apiKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+
+    try {
+      const upstream = await fetch(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + apiKey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: 'openai/gpt-oss-20b',
+            reasoning_effort: 'low',
+            messages: [
+              {
+                role: 'system',
+                content: skExecutiveSystemPrompt +
+                  ' Selected language: ' + language
+              },
+              { role: 'user', content: message }
+            ],
+            temperature: 0.2,
+            max_completion_tokens: 1800
+          }),
+          signal: controller.signal
+        }
+      );
+
+      const data = await upstream.json().catch(() => ({}));
+
+      if (upstream.ok) {
+        const reply = data.choices?.[0]?.message?.content?.trim();
+        if (reply) return { reply, engine: 'Groq Executive AI' };
+      } else {
+        console.warn(
+          '[Knowledge Ask Groq]',
+          upstream.status,
+          data.error?.message || 'Provider request failed'
+        );
+      }
+    } catch (error) {
+      console.warn('[Knowledge Ask Groq]', error.message);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const fallback = await skExecutiveCloudflare(message, language);
+
+  if (fallback) {
+    return { reply: fallback, engine: 'Cloudflare GLM Flash' };
+  }
+
+  return null;
 }
 
 app.post('/api/executive-ai', async (req, res) => {
