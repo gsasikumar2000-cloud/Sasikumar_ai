@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import math
 import re
 import unicodedata
 
@@ -35,6 +36,75 @@ def is_gold_rate_question(question: str) -> bool:
     has_rate_intent = any(term in text for term in rate_terms)
     return has_gold and (has_rate_intent or any(term in text for term in ("22k", "24k", "20k", "19k", "18k", "22 காரட்", "24 காரட்", "18 காரட்")))
 
+
+
+
+def calculate_hydrostatic_sg(question: str):
+    """Calculate hydrostatic specific gravity deterministically."""
+    patterns = {
+        "air": (
+            r"(?:weight\s+in\s+air|air\s+weight|\bair\b|"
+            r"காற்றில்\s*எடை|காற்று\s*எடை)"
+        ),
+        "water": (
+            r"(?:weight\s+in\s+water|water\s+weight|"
+            r"submerged\s+weight|\bwater\b|"
+            r"தண்ணீரில்\s*எடை|நீரில்\s*எடை|தண்ணீர்\s*எடை)"
+        ),
+    }
+
+    def extract(pattern):
+        match = re.search(
+            pattern + r"\s*(?:is\s*)?[:=]?\s*"
+            r"([0-9]+(?:[.,][0-9]+)?)\s*(?:g|grams?)?(?![A-Za-z])",
+            question,
+            re.IGNORECASE,
+        )
+        if not match:
+            return None
+        return float(match.group(1).replace(",", "."))
+
+    air = extract(patterns["air"])
+    water = extract(patterns["water"])
+
+    if air is None or water is None:
+        return None
+
+    tamil = bool(re.search(r"[\u0B80-\u0BFF]", question))
+
+    if not math.isfinite(air) or not math.isfinite(water):
+        return "Invalid measurements."
+
+    if air <= 0 or water < 0 or water >= air:
+        return (
+            "அளவீடு தவறானது. காற்று எடை தண்ணீர் எடையைவிட அதிகமாக இருக்க வேண்டும்."
+            if tamil else
+            "Invalid measurements. Air weight must be positive and greater than water weight."
+        )
+
+    loss = air - water
+    sg = air / loss
+
+    if tamil:
+        return (
+            "Hydrostatic Specific Gravity கணக்கீடு:\n"
+            f"காற்று எடை: {air:g} g\n"
+            f"தண்ணீர் எடை: {water:g} g\n"
+            f"எடை இழப்பு: {loss:.3f} g\n"
+            f"SG = {air:g} / ({air:g} - {water:g})\n"
+            f"Specific Gravity = {sg:.4f}\n"
+            "SG மட்டும் வைத்து தங்கத்தின் தூய்மையை உறுதி செய்ய முடியாது."
+        )
+
+    return (
+        "Hydrostatic Specific Gravity calculation:\n"
+        f"Weight in air: {air:g} g\n"
+        f"Weight in water: {water:g} g\n"
+        f"Weight loss: {loss:.3f} g\n"
+        f"SG = {air:g} / ({air:g} - {water:g})\n"
+        f"Specific Gravity = {sg:.4f}\n"
+        "SG alone cannot certify gold purity."
+    )
 
 class SasikumarAssistant(Agent):
     def __init__(self):
@@ -102,31 +172,40 @@ VOICE STYLE
         if not question:
             return
 
+        # Deterministic hydrostatic SG calculation.
+        sg_result = calculate_hydrostatic_sg(question)
+        if sg_result:
+            new_message.content = [
+                question,
+                "\n\n[DETERMINISTIC SG CALCULATION]\n",
+                sg_result,
+                "\nDo not change the calculated result. "
+                "SG alone cannot certify gold purity.",
+            ]
+            return
+
         # Keep only the most recent conversation items.
         turn_ctx.truncate(max_items=2)
 
         reference_parts = []
         normalized = question.casefold()
 
-        # Search shared knowledge only for SASIKUMAR AI-specific topics.
-        knowledge_terms = (
-            "sasikumar ai", "sasikumar", "phobs", "company",
-            "founder", "gold appraiser", "huid", "bis", "udyam",
-            "stampmitra", "livekit", "whatsapp", "telegram",
-            "android app", "our services", "our company", "project",
-            "சசிகுமார்", "நிறுவனம்", "எங்கள் நிறுவனம்",
-            "சேவை", "வாட்ஸ்அப்", "டெலிகிராம்", "நிறுவனர்",
-            "ஹுயிட்", "பிஐஎஸ்", "உதயம்", "திட்டம்",
-        )
+        # Skip only simple greetings and acknowledgements.
+        small_talk = {
+            "hi", "hello", "hey", "good morning", "good afternoon",
+            "good evening", "good night", "bye",
+            "வணக்கம்", "ஹாய்", "ஹலோ",
+            "ok", "okay", "சரி", "நன்றி", "thanks", "thank you",
+            "yes", "no", "ஆமாம்", "ஆம்", "இல்லை",
+        }
+        normalized = question.casefold().strip()
+        normalized = re.sub(r"[.!?,;:]+$", "", normalized).strip()
 
-        needs_shared_knowledge = any(
-            term in normalized for term in knowledge_terms
-        )
-
-        # Live gold rates are fetched separately; avoid duplicate KB lookup.
+        # Live gold rates use their dedicated source.
         gold_question = is_gold_rate_question(question)
 
-        if needs_shared_knowledge and not gold_question:
+        # Search shared knowledge for all other meaningful questions.
+        if normalized not in small_talk and not gold_question:
             try:
                 reference = await get_shared_knowledge(question)
                 if reference:
