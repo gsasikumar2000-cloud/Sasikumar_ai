@@ -112,6 +112,42 @@ canvas,video{display:block;width:100%;max-height:520px;background:#0b1020;border
 </details>
 </section>
 
+
+<section class="card" id="skVideoAudioTranscribe">
+  <!-- SK_VIDEO_AUDIO_TRANSCRIBE_UI_V1 -->
+  <h2>🎙️ Audio / Speech to Video</h2>
+  <p class="small">Upload speech or audio and convert its transcript into an AI video prompt.</p>
+
+  <label for="skVideoAudioFile">Choose audio (maximum 8 MB)</label>
+  <input id="skVideoAudioFile" type="file" accept="audio/*">
+
+  <label for="skVideoAudioLanguage">Audio language</label>
+  <select id="skVideoAudioLanguage">
+    <option value="ta">Tamil</option>
+    <option value="en">English</option>
+    <option value="hi">Hindi</option>
+    <option value="auto">Auto detect</option>
+  </select>
+
+  <label style="display:flex;gap:9px;align-items:flex-start;font-weight:normal;margin:12px 0">
+    <input id="skVideoTranscribeConfirm" type="checkbox" style="margin-top:3px">
+    <span>I authorize this individual Groq audio transcription request. I understand API usage may incur charges or consume quota.</span>
+  </label>
+
+  <button type="button" class="primary" id="skVideoTranscribeButton">
+    📝 Transcribe Audio
+  </button>
+
+  <p id="skVideoTranscribeStatus" role="status" aria-live="polite">Select an audio file.</p>
+
+  <div id="skVideoTranscriptBox" hidden>
+    <label for="skVideoTranscript">Transcript preview</label>
+    <textarea id="skVideoTranscript" rows="6" readonly></textarea>
+    <button type="button" id="skVideoUseTranscript">➡️ Use transcript in AI Video prompt</button>
+  </div>
+  <!-- END SK_VIDEO_AUDIO_TRANSCRIBE_UI_V1 -->
+</section>
+
 <section class="card" id="skAiVideoPanel">
 <h2>🤖 AI Text-to-Video (MP4)</h2>
 <p class="small">Create a 5-second AI video from your text prompt. Login is required. The provider may charge for generation.</p>
@@ -775,6 +811,104 @@ ctx.fillText('Your video preview will appear here',w/2,h/2);
       button.disabled = !confirmBox.checked;
     }
   });
+})();
+</script>
+
+
+<script>
+(function () {
+  // SK_VIDEO_AUDIO_TRANSCRIBE_UI_V1
+  const $ = id => document.getElementById(id);
+  const fileInput = $('skVideoAudioFile');
+  const confirmBox = $('skVideoTranscribeConfirm');
+  const button = $('skVideoTranscribeButton');
+  const status = $('skVideoTranscribeStatus');
+  const transcriptBox = $('skVideoTranscriptBox');
+  const transcript = $('skVideoTranscript');
+
+  if (!fileInput || !confirmBox || !button || !status) return;
+
+  button.addEventListener('click', async () => {
+    const file = fileInput.files && fileInput.files[0];
+
+    if (!file) {
+      status.textContent = 'Please select an audio file.';
+      return;
+    }
+    if (!file.type.startsWith('audio/')) {
+      status.textContent = 'Unsupported audio file type.';
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      status.textContent = 'Audio file must be 8 MB or smaller.';
+      return;
+    }
+    if (!confirmBox.checked) {
+      status.textContent = 'Please authorize this transcription request first.';
+      return;
+    }
+
+    button.disabled = true;
+    transcriptBox.hidden = true;
+    status.textContent = 'Checking login...';
+
+    try {
+      const login = await fetch('/api/auth/me', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!login.ok) throw new Error('Please login to SASIKUMAR AI first.');
+
+      status.textContent = 'Sending audio for transcription...';
+
+      const response = await fetch('/api/ai/video/transcribe', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': file.type,
+          'x-video-language': $('skVideoAudioLanguage').value,
+          'x-video-transcribe-confirm': 'true'
+        },
+        body: file
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Transcription failed.');
+      }
+
+      transcript.value = data.transcript || '';
+      if (!transcript.value.trim()) {
+        throw new Error('No speech transcript was returned.');
+      }
+
+      transcriptBox.hidden = false;
+      status.textContent = '✅ Transcription completed. Review the transcript.';
+    } catch (error) {
+      status.textContent = '⚠️ ' + error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $('skVideoUseTranscript').addEventListener('click', () => {
+    const prompt = $('skAiVideoPrompt');
+    const text = transcript.value.trim();
+
+    if (!text || !prompt) return;
+
+    const addition =
+      'Create a cinematic video illustrating this spoken content:\n' + text;
+
+    prompt.value = (prompt.value.trim()
+      ? prompt.value.trim() + '\n\n'
+      : '') + addition;
+
+    $('skAiVideoPanel').scrollIntoView({ behavior: 'smooth' });
+    $('skAiVideoStatus').textContent =
+      'Transcript added. Review your prompt and separately authorize video generation if desired.';
+  });
+  // END SK_VIDEO_AUDIO_TRANSCRIBE_UI_V1
 })();
 </script>
 

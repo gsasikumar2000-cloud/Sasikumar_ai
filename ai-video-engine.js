@@ -2,6 +2,15 @@ import { v2 as cloudinary } from 'cloudinary';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const skExecFile = promisify(execFile);
+
+
 const FAL_ENDPOINT =
   'https://queue.fal.run/minimax/h3-max-turbo/text-to-video';
 
@@ -194,7 +203,7 @@ function safeQueueUrl(value) {
   }
 }
 
-export function registerVideoEngine(app, { pool, auth }) {
+export function registerVideoEngine(app, { pool, auth, express }) {
   if (!pool || !auth?.requireAuth) {
     throw new Error('Video Engine requires database and authentication.');
   }
@@ -714,6 +723,109 @@ function skDecodeImageData(value) {
       });
     }
   });
+
+  // SK_VIDEO_AUDIO_TRANSCRIBE_V1
+  app.post(
+    '/api/ai/video/transcribe',
+    auth.requireAuth,
+    express.raw({ type: 'audio/*', limit: '8mb' }),
+    async (req, res) => {
+      try {
+        if (req.headers['x-video-transcribe-confirm'] !== 'true') {
+          return res.status(400).json({
+            ok: false,
+            error: 'Explicit transcription cost confirmation required.'
+          });
+        }
+
+        const apiKey = process.env.GROQ_API_KEY;
+        if (!apiKey) {
+          return res.status(503).json({
+            ok: false,
+            error: 'Groq API key is not configured.'
+          });
+        }
+
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Audio file is missing.'
+          });
+        }
+
+        const mime = String(req.headers['content-type'] || '')
+          .split(';')[0].trim().toLowerCase();
+
+        const allowed = [
+          'audio/webm', 'audio/ogg', 'audio/wav',
+          'audio/mpeg', 'audio/mp4', 'audio/mpga',
+          'audio/x-m4a', 'audio/aac', 'audio/flac'
+        ];
+
+        if (!allowed.includes(mime)) {
+          return res.status(415).json({
+            ok: false,
+            error: 'Unsupported audio format.'
+          });
+        }
+
+        const language = String(req.headers['x-video-language'] || '')
+          .trim().toLowerCase();
+
+        const languageMap = {
+          tamil: 'ta', ta: 'ta',
+          english: 'en', en: 'en',
+          hindi: 'hi', hi: 'hi'
+        };
+
+        const form = new FormData();
+        const filename = mime === 'audio/webm' ? 'audio.webm' : 'audio-upload';
+        form.append('file', new Blob([req.body], { type: mime }), filename);
+        form.append('model', 'whisper-large-v3-turbo');
+        form.append('response_format', 'verbose_json');
+
+        if (languageMap[language]) {
+          form.append('language', languageMap[language]);
+        }
+
+        const response = await fetch(
+          'https://api.groq.com/openai/v1/audio/transcriptions',
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${apiKey}` },
+            body: form
+          }
+        );
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          console.error('[VIDEO TRANSCRIBE] Provider error:', response.status);
+          return res.status(502).json({
+            ok: false,
+            error: 'Audio transcription provider failed.'
+          });
+        }
+
+        return res.json({
+          ok: true,
+          transcript: result.text || '',
+          language: result.language || null,
+          duration: result.duration || null,
+          segments: Array.isArray(result.segments) ? result.segments : [],
+          provider: 'Groq Whisper'
+        });
+      } catch (error) {
+        console.error('[VIDEO TRANSCRIBE] Error:', error.message);
+        return res.status(500).json({
+          ok: false,
+          error: 'Audio transcription failed.'
+        });
+      }
+    }
+  );
+  // END SK_VIDEO_AUDIO_TRANSCRIBE_V1
+
 }
 
 function cryptoRandomUUID() {
