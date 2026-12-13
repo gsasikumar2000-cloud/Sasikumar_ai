@@ -14890,7 +14890,7 @@ app.post('/api/livekit/token', auth.requireAuth, async (req, res) => {
 
 
 if (jobDbPool) {
-  registerVideoEngine(app, { pool: jobDbPool, auth });
+  registerVideoEngine(app, { pool: jobDbPool, auth, express });
   registerAgoraLiveRoutes(app, { pool: jobDbPool, auth });
 } else {
   console.warn("[VIDEO/AGORA] DATABASE_URL not configured; Video Engine and Agora Live disabled.");
