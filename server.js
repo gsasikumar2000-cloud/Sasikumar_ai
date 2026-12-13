@@ -2098,6 +2098,59 @@ async function getSasikumarTextFallbackReply(
   }
   // END SK_COHERE_TEXT_FALLBACK_V1
 
+
+  // SK_OLLAMA_CLOUD_TEXT_FALLBACK_V1
+  const ollamaKey = null; // Temporarily disabled: Ollama HTTP 402
+  if (ollamaKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+
+    try {
+      const response = await fetch(
+        'https://ollama.com/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + ollamaKey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: process.env.OLLAMA_MODEL || 'gpt-oss:20b',
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: String(message || '').slice(0, 12000) }
+            ],
+            temperature: 0.5,
+            max_tokens: 700,
+            stream: false
+          }),
+          signal: controller.signal
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+      const answer = data?.choices?.[0]?.message?.content;
+
+      if (response.ok && typeof answer === 'string' && answer.trim()) {
+        console.info('[Ollama Cloud] TEXT_FALLBACK_SUCCESS');
+        const cleanAnswer = answer.trim();
+        return returnMetadata
+          ? { reply: cleanAnswer, provider: 'Ollama Cloud' }
+          : cleanAnswer;
+      }
+
+      console.warn('[Ollama Cloud] Fallback unavailable:', response.status);
+    } catch (error) {
+      console.warn('[Ollama Cloud] Request failed:', error.name || 'Error');
+    } finally {
+      clearTimeout(timer);
+    }
+  } else {
+    console.warn('[Ollama Cloud] OLLAMA_API_KEY missing.');
+  }
+  // END SK_OLLAMA_CLOUD_TEXT_FALLBACK_V1
+
+
   if (key) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 25000);
@@ -3427,19 +3480,21 @@ if (apiKey) {
   console.warn('[WhatsApp AI] GROQ_API_KEY missing.');
 }
 
-// 2. Cloudflare fallback
+// 2. Multi-provider text fallback: NVIDIA -> Cohere -> OpenRouter
 try {
-  const fallbackReply = await getSasikumarTextFallbackReply(
+  const fallbackResult = await getSasikumarTextFallbackReply(
     userContent,
     'WhatsApp AI',
-    systemPrompt
+    systemPrompt,
+    true
   );
-  if (fallbackReply) {
-    console.info('[WhatsApp AI] CLOUDFLARE_FALLBACK_SUCCESS');
-    return fallbackReply;
+  if (fallbackResult?.reply) {
+    console.info('[WhatsApp AI] TEXT_FALLBACK_SUCCESS provider=' +
+      (fallbackResult.provider || 'unknown'));
+    return fallbackResult.reply;
   }
 } catch (error) {
-  console.error('[WhatsApp AI] Cloudflare fallback error:', error.message || error);
+  console.error('[WhatsApp AI] TEXT_FALLBACK_ERROR:', error.message || error);
 }
 
 // 3. OpenAI only when explicitly enabled
