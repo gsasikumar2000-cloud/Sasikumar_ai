@@ -75,7 +75,10 @@ function extractTnpsc(html) {
       applicationLastDate: cleanText(cells[4]),
       feeLastDate: cleanText(cells[5]),
       documents: links,
-      examDate: cleanText(cells[7] || ''),
+      examDate: cleanText(cells[7] || '')
+        .replace(/01\/01\/1970|1970-01-01(?:T\S*)?/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
       officialUrl: SOURCES.tnpsc.url
     });
   }
@@ -193,7 +196,7 @@ export async function getGovernmentReply(command = '') {
 
         if (item.link && /^https:\/\//i.test(item.link)) {
           lines.push('Official link: ' + item.link);
-        } else if (item.link && /^https:\/\//i.test(item.link)) {
+        } else if (item.link && /^http:\/\//i.test(item.link)) {
           lines.push('Official link: ' + item.link);
         }
 
