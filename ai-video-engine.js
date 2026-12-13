@@ -779,7 +779,18 @@ function skDecodeImageData(value) {
         };
 
         const form = new FormData();
-        const filename = mime === 'audio/webm' ? 'audio.webm' : 'audio-upload';
+        const extensionByMime = {
+          'audio/webm': 'webm',
+          'audio/ogg': 'ogg',
+          'audio/wav': 'wav',
+          'audio/mpeg': 'mp3',
+          'audio/mpga': 'mpga',
+          'audio/mp4': 'm4a',
+          'audio/x-m4a': 'm4a',
+          'audio/aac': 'aac',
+          'audio/flac': 'flac'
+        };
+        const filename = `audio.${extensionByMime[mime] || 'bin'}`;
         form.append('file', new Blob([req.body], { type: mime }), filename);
         form.append('model', 'whisper-large-v3-turbo');
         form.append('response_format', 'verbose_json');
@@ -800,7 +811,11 @@ function skDecodeImageData(value) {
         const result = await response.json().catch(() => ({}));
 
         if (!response.ok) {
-          console.error('[VIDEO TRANSCRIBE] Provider error:', response.status);
+          console.error(
+          '[VIDEO TRANSCRIBE] Provider error:',
+          response.status,
+          result.error?.message || result.message || JSON.stringify(result).slice(0, 1000)
+        );
           return res.status(502).json({
             ok: false,
             error: 'Audio transcription provider failed.'
