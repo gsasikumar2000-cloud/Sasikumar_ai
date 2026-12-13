@@ -27,6 +27,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 import ExcelJS from 'exceljs';
 import { registerKnowledgeRoutes } from './lib/knowledge-routes.js';
+import { registerLiveDataRoutes } from './lib/live-data-engine.js';
 import { searchKnowledge } from './lib/knowledge-base.js';
 import { searchSharedKnowledge } from './lib/shared-knowledge.js';
 import { searchCommonKnowledge } from './lib/common-knowledge.js';
@@ -17686,6 +17687,12 @@ app.get('/api/puzzle/riddle', async (req, res) => {
   }
 });
 
+registerLiveDataRoutes(app, {
+  getGold: () => skGetLiveGoldRates(),
+  getSilver: () => skGetLiveSilverRate(),
+  getGovernment: command => getGovernmentReply(command)
+});
+
 app.get('*',(req,res)=>{const fp=path.join(publicPath,'index.html');if(fs.existsSync(fp))res.sendFile(fp);else res.status(404).send('Not Found');});
 
 
@@ -18268,5 +18275,7 @@ app.post(
   }
 );
 // END SK_GROQ_VOICE_DEMO_TRANSCRIBE_V1
+
+
 
 app.listen(PORT,()=>console.log(`🤖 41 OPTIONS WHATSAPP MENU http://localhost:${PORT} - OK`));
