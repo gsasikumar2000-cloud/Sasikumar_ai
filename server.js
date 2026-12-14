@@ -3356,7 +3356,10 @@ let liveSearchResults = [];
           ? officialFounderProfile.slice(0, 1)
           : founderProfiles.length
             ? founderProfiles.slice(0, 1)
-            : sharedResults.slice(0, 3);
+            : [
+                ...sharedResults.filter(item => item.source_store === 'turso').slice(0, 2),
+                ...sharedResults.filter(item => item.source_store === 'postgresql').slice(0, 2)
+              ];
 
       if (selectedSharedResults.length) {
         userContent +=
@@ -3364,7 +3367,7 @@ let liveSearchResults = [];
           selectedSharedResults.map((item, i) =>
             (i + 1) + '. ' + String(item.title || 'Shared Knowledge').slice(0, 200) +
             '\nCategory: ' + String(item.category || 'General').slice(0, 100) +
-            '\nContent: ' + String(item.content || '').slice(0, 1400)
+            '\nContent: ' + String(item.content || '').slice(0, item.source_store === 'turso' ? 10000 : 1400)
           ).join('\n\n') +
           '\n\nUse these records only when relevant. If they do not answer the question, do not invent missing facts.';
 
