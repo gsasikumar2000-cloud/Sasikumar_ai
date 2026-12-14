@@ -27,6 +27,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 import ExcelJS from 'exceljs';
 import { registerKnowledgeRoutes } from './lib/knowledge-routes.js';
+import { registerLiveDataRoutes } from './lib/live-data-engine.js';
 import { searchKnowledge } from './lib/knowledge-base.js';
 import { searchSharedKnowledge } from './lib/shared-knowledge.js';
 import { searchCommonKnowledge } from './lib/common-knowledge.js';
@@ -1813,7 +1814,14 @@ app.get('/api/daily-joke', async (req, res) => {
 app.get('/api/gold', async (req,res)=>{try{const d=await skGetLiveGoldRates();res.set('Cache-Control','no-store');res.json({'24k_per_g':d.rates['24K'],'22k_per_g':d.rates['22K'],rates:d.rates,source:d.source,fallbackUsed:d.fallbackUsed,updatedAt:d.updatedAt,note:d.note});}catch(e){console.error('[Gold API] Request failed:',e.message);res.status(503).json({ok:false,error:'Live Gold Rate temporarily unavailable.'});}});
 
 // SASIKUMAR AI - Open-Meteo Weather API
+// 10-minute cache, single-flight requests, 429 cooldown and stale fallback.
+const skWeatherCache = new Map();
+const skWeatherInFlight = new Map();
+const skWeatherCooldown = new Map();
+
 app.get('/api/weather', async (req, res) => {
+  const cacheKey = `${req.query.lat === undefined ? 13.08 : req.query.lat},${req.query.lon === undefined ? 80.27 : req.query.lon}`;
+
   try {
     const lat = req.query.lat === undefined ? 13.08 : Number(req.query.lat);
     const lon = req.query.lon === undefined ? 80.27 : Number(req.query.lon);
@@ -1826,60 +1834,172 @@ app.get('/api/weather', async (req, res) => {
       });
     }
 
-    const url = new URL('https://api.open-meteo.com/v1/forecast');
-    url.search = new URLSearchParams({
-      latitude: String(lat),
-      longitude: String(lon),
-      current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m',
-      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max',
-      forecast_days: '7',
-      timezone: 'Asia/Kolkata'
-    }).toString();
+    const key = `${lat},${lon}`;
+    const now = Date.now();
+    const cached = skWeatherCache.get(key);
 
-    const upstream = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(15000)
-    });
+    if (cached && cached.expiresAt > now) {
+      res.set('Cache-Control', 'public, max-age=600');
+      res.set('X-Weather-Cache', 'HIT');
+      return res.json(cached.data);
+    }
 
-    const data = await upstream.json();
+    const cooldownUntil = skWeatherCooldown.get(key) || 0;
+    if (cooldownUntil > now) {
+      if (cached && cached.staleUntil > now) {
+        res.set('X-Weather-Cache', 'STALE');
+        return res.json({
+          ...cached.data,
+          stale: true,
+          note: 'Showing recently cached weather while the provider is rate-limiting requests.'
+        });
+      }
 
-    if (!upstream.ok || !data.current || !data.daily) {
-      console.error('[Weather API] Upstream error:', upstream.status);
-      return res.status(502).json({
+      const retrySeconds = Math.ceil((cooldownUntil - now) / 1000);
+      res.set('Retry-After', String(retrySeconds));
+      return res.status(503).json({
         ok: false,
-        error: 'Weather service temporarily unavailable.'
+        error: 'Weather provider rate limit reached. Please retry later.',
+        retryAfterSeconds: retrySeconds
       });
     }
 
-    const rainProbability = data.daily.precipitation_probability_max?.[0] ?? null;
-    const rainAmount = data.daily.precipitation_sum?.[0] ?? 0;
+    let pending = skWeatherInFlight.get(key);
+    const joinedExistingRequest = Boolean(pending);
 
-    res.set('Cache-Control', 'public, max-age=600');
-    return res.json({
-      ok: true,
-      source: 'Open-Meteo',
-      location: {
-        latitude: data.latitude,
-        longitude: data.longitude,
-        timezone: data.timezone
-      },
-      current: data.current,
-      forecast: data.daily,
-      rainAlert: {
-        probability: rainProbability,
-        expectedRainMm: rainAmount,
-        alert: rainProbability !== null && rainProbability >= 60
-          ? 'HIGH'
-          : rainProbability !== null && rainProbability >= 30
-            ? 'MODERATE'
-            : 'LOW'
+    if (!pending) {
+      const url = new URL('https://api.open-meteo.com/v1/forecast');
+      url.search = new URLSearchParams({
+        latitude: String(lat),
+        longitude: String(lon),
+        current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m',
+        daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max',
+        forecast_days: '7',
+        timezone: 'Asia/Kolkata'
+      }).toString();
+
+      pending = (async () => {
+        const upstream = await fetch(url, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(15000)
+        });
+
+        if (upstream.status === 429) {
+          const header = upstream.headers.get('retry-after');
+          let retryMs = 60000;
+
+          if (header && /^\d+$/.test(header.trim())) {
+            retryMs = Math.max(1000, Number(header.trim()) * 1000);
+          } else if (header) {
+            const retryDate = Date.parse(header);
+            if (Number.isFinite(retryDate)) {
+              retryMs = Math.max(1000, retryDate - Date.now());
+            }
+          }
+
+          skWeatherCooldown.set(key, Date.now() + retryMs);
+          const error = new Error('Weather provider rate limit reached.');
+          error.status = 429;
+          error.retryAfterSeconds = Math.ceil(retryMs / 1000);
+          throw error;
+        }
+
+        if (!upstream.ok) {
+          const error = new Error(`Weather upstream HTTP ${upstream.status}`);
+          error.status = upstream.status;
+          throw error;
+        }
+
+        const data = await upstream.json();
+
+        if (!data.current || !data.daily) {
+          throw new Error('Weather provider returned incomplete data.');
+        }
+
+        const rainProbability = data.daily.precipitation_probability_max?.[0] ?? null;
+        const rainAmount = data.daily.precipitation_sum?.[0] ?? 0;
+
+        const result = {
+          ok: true,
+          source: 'Open-Meteo',
+          location: {
+            latitude: data.latitude,
+            longitude: data.longitude,
+            timezone: data.timezone
+          },
+          current: data.current,
+          forecast: data.daily,
+          rainAlert: {
+            probability: rainProbability,
+            expectedRainMm: rainAmount,
+            alert: rainProbability !== null && rainProbability >= 60
+              ? 'HIGH'
+              : rainProbability !== null && rainProbability >= 30
+                ? 'MODERATE'
+                : 'LOW'
+          }
+        };
+
+        const savedAt = Date.now();
+        skWeatherCache.set(key, {
+          data: result,
+          expiresAt: savedAt + 10 * 60 * 1000,
+          staleUntil: savedAt + 6 * 60 * 60 * 1000
+        });
+
+        skWeatherCooldown.delete(key);
+
+        while (skWeatherCache.size > 100) {
+          skWeatherCache.delete(skWeatherCache.keys().next().value);
+        }
+
+        return result;
+      })();
+
+      skWeatherInFlight.set(key, pending);
+    }
+
+    try {
+      const result = await pending;
+      res.set('Cache-Control', 'public, max-age=600');
+      res.set('X-Weather-Cache', joinedExistingRequest ? 'COALESCED' : 'MISS');
+      return res.json(result);
+    } finally {
+      if (skWeatherInFlight.get(key) === pending) {
+        skWeatherInFlight.delete(key);
       }
-    });
+    }
   } catch (error) {
     console.error('[Weather API] Request failed:', error.message);
+
+    const lat = req.query.lat === undefined ? 13.08 : Number(req.query.lat);
+    const lon = req.query.lon === undefined ? 80.27 : Number(req.query.lon);
+    const cached = Number.isFinite(lat) && Number.isFinite(lon)
+      ? skWeatherCache.get(`${lat},${lon}`)
+      : null;
+
+    if (cached && cached.staleUntil > Date.now()) {
+      res.set('X-Weather-Cache', 'STALE');
+      return res.json({
+        ...cached.data,
+        stale: true,
+        note: 'Showing recently cached weather because the live provider is temporarily unavailable.'
+      });
+    }
+
+    if (error.status === 429) {
+      const retrySeconds = error.retryAfterSeconds || 60;
+      res.set('Retry-After', String(retrySeconds));
+      return res.status(503).json({
+        ok: false,
+        error: 'Weather provider rate limit reached. Please retry later.',
+        retryAfterSeconds: retrySeconds
+      });
+    }
+
     return res.status(502).json({
       ok: false,
-      error: 'Unable to load weather data.'
+      error: 'Weather service temporarily unavailable.'
     });
   }
 });
@@ -17689,6 +17809,12 @@ app.get('/api/puzzle/riddle', async (req, res) => {
   }
 });
 
+registerLiveDataRoutes(app, {
+  getGold: () => skGetLiveGoldRates(),
+  getSilver: () => skGetLiveSilverRate(),
+  getGovernment: command => getGovernmentReply(command)
+});
+
 app.get('*',(req,res)=>{const fp=path.join(publicPath,'index.html');if(fs.existsSync(fp))res.sendFile(fp);else res.status(404).send('Not Found');});
 
 
@@ -18271,5 +18397,7 @@ app.post(
   }
 );
 // END SK_GROQ_VOICE_DEMO_TRANSCRIBE_V1
+
+
 
 app.listen(PORT,()=>console.log(`🤖 41 OPTIONS WHATSAPP MENU http://localhost:${PORT} - OK`));
