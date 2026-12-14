@@ -27,6 +27,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 import ExcelJS from 'exceljs';
 import { registerKnowledgeRoutes } from './lib/knowledge-routes.js';
+import { registerWorldCookingRoutes } from './lib/world-cooking-routes.js';
 import { registerLiveDataRoutes } from './lib/live-data-engine.js';
 import { searchKnowledge } from './lib/knowledge-base.js';
 import { searchSharedKnowledge } from './lib/shared-knowledge.js';
@@ -36,6 +37,7 @@ import { syncLaunchLibraryKnowledge } from './lib/launch-knowledge.js';
 import { syncGitHubKnowledge } from './lib/github-knowledge.js';
 import { searchDataGov } from './lib/datagov.js';
 import { registerWasabiRoutes } from './lib/wasabi-storage.js';
+import { registerWorldCookingVideoRoutes } from './lib/world-cooking-video-routes.js';
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -293,6 +295,8 @@ app.use((req,res,next)=>{
   if(req.method==='OPTIONS') return res.sendStatus(200);
   next();
 });
+
+registerWorldCookingRoutes(app);
 
 registerKnowledgeRoutes(app, jobDbPool, {
   answerWithAI: skKnowledgeAnswerWithAI
@@ -14621,6 +14625,7 @@ const auth = createAuthMiddleware(jobDbPool);
 registerAuthRoutes(app, jobDbPool, auth);
 registerMartRoutes(app, jobDbPool, auth);
 registerWasabiRoutes(app, jobDbPool, auth);
+registerWorldCookingVideoRoutes(app, jobDbPool, auth);
 
 // SK_NASA_ADMIN_SYNC_V1
 let skNasaSyncInProgress = false;

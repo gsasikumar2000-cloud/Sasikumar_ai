@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#123d32">
+<title>SASIKUMAR AI - World Cooking</title>
+<style>
+:root{--green:#123d32;--gold:#e7b84b;--bg:#f5f7f2;--ink:#20332b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}
+header{background:linear-gradient(130deg,#123d32,#236b4d);color:white;padding:25px 16px;text-align:center}
+header h1{margin:0;font-size:27px}
+.brand-logo{width:76px;height:76px;object-fit:contain;display:block;margin:0 auto 10px}
+header p{margin:9px 0;color:#e9f3e9}
+main{max-width:1100px;margin:auto;padding:18px}
+.panel{background:white;padding:16px;border-radius:15px;margin-bottom:18px;box-shadow:0 3px 14px #0000000c}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+input,select,button{width:100%;padding:13px;border-radius:9px;border:1px solid #d6ded8;font-size:15px}
+button{background:var(--green);color:white;border:0;font-weight:bold;cursor:pointer}
+button.secondary{background:#e9f0eb;color:var(--green)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.filters button{width:auto;padding:10px 15px}
+.filters button.active{background:var(--gold);color:#253328}
+#status{padding:12px;color:#53675b}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:15px}
+.recipe{background:white;border-radius:14px;overflow:hidden;box-shadow:0 3px 12px #00000012}
+.recipe img{width:100%;height:165px;object-fit:cover;background:#e6e9e5}
+.recipe-content{padding:13px}
+.recipe h3{font-size:17px;margin:0 0 12px}
+.recipe button{margin-top:5px}
+.tag{font-size:12px;color:#48644f;margin-bottom:9px}
+#details{display:none;position:fixed;inset:0;background:#0009;z-index:5;overflow:auto;padding:15px}
+.modal{max-width:750px;margin:20px auto;background:white;border-radius:15px;padding:18px}
+.modal img{width:100%;max-height:280px;object-fit:cover;border-radius:10px}
+.modal h2{color:var(--green)}
+.modal li{margin:8px 0}
+.close{background:#9b3333;margin-bottom:12px}
+.small{font-size:13px;color:#607066}
+footer{text-align:center;padding:25px;color:#66756b}
+
+.video-panel h2{color:var(--green)}
+.video-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.video-item{background:#f5f7f2;padding:12px;border-radius:12px;margin:12px 0}
+.video-item video{width:100%;max-height:360px;background:#111;border-radius:10px}
+.video-item a{display:inline-block;margin-top:9px;color:#17613d;font-weight:bold}
+.video-note{font-size:13px;color:#607066;line-height:1.6}
+#videoStatus{padding:10px;color:#53675b;white-space:pre-line}
+@media(max-width:600px){
+ .video-actions{grid-template-columns:1fr}
+ .video-item video{max-height:250px}
+}
+
+@media(max-width:600px){.controls{grid-template-columns:1fr}main{padding:12px}}
+</style>
+</head>
+<body>
+<header>
+<img class="brand-logo" src="/assets/sasikumar-ai-logo-160.png" alt="SASIKUMAR AI Logo"><h1>🍲 SASIKUMAR AI</h1>
+<p id="subtitle">உலக சமையல் • World Cooking</p>
+</header>
+<main>
+<section class="panel">
+<h2 id="searchTitle">🌍 உலக உணவுகளைத் தேடுங்கள்</h2>
+<div class="controls">
+<input id="query" placeholder="Recipe name / உணவின் பெயர்">
+<select id="area"><option value="">Loading cuisines...</option></select>
+</div>
+<div class="filters">
+<button id="searchBtn">🔎 Search / தேடுக</button>
+<button class="secondary" id="allBtn">All / அனைத்தும்</button>
+<button class="secondary" id="vegBtn">🥬 Veg</button>
+<button class="secondary" id="nonvegBtn">🍗 Non-Veg</button>
+<button class="secondary" id="langBtn">தமிழ் / English</button>
+</div>
+<p class="small" id="filterNote">Veg / Non-Veg வகைப்பாடு ingredients கிடைக்கும் recipes-க்கு மட்டுமே.</p>
+</section>
+<div id="status">Cuisine பட்டியல் ஏற்றப்படுகிறது...</div>
+<section id="results" class="grid"></section>
+
+<section class="panel video-panel">
+ <h2>🎬 SASIKUMAR AI – Cooking Videos</h2>
+ <p class="video-note">
+  YouTube Cooking Videos • உங்கள் MP4 வீடியோக்கள்
+ </p>
+ <div class="video-actions">
+  <input id="mp4File" type="file" accept="video/mp4,.mp4">
+  <button id="uploadVideoBtn">⬆️ Upload MP4 (Max 50 MB)</button>
+ </div>
+ <p class="video-note">
+  Login செய்த பயனர்கள் மட்டும் Upload செய்யலாம்.
+  உங்கள் சொந்த MP4 வீடியோக்களை மட்டுமே பார்க்கவும் Download செய்யவும் முடியும்.
+  அதிகபட்ச கோப்பு அளவு: 50 MB.
+ </p>
+ <div class="video-actions">
+  <button class="secondary" id="refreshVideosBtn">🔄 My Videos / எனது வீடியோக்கள்</button>
+ </div>
+ <div id="videoStatus">உங்கள் MP4 வீடியோக்களைப் பார்க்க Refresh அழுத்துங்கள்.</div>
+ <div id="myVideos"></div>
+</section>
+
+</main>
+<div id="details">
+<div class="modal">
+<button class="close" onclick="closeDetails()">✕ Close / மூடு</button>
+<div id="detailContent"></div>
+</div>
+</div>
+<footer>SASIKUMAR AI • World Cooking • Recipe source: TheMealDB</footer>
+
+<script>
+const API='/api/world-cooking';
+let meals=[];
+let filter='all';
+let tamil=true;
+
+const $=id=>document.getElementById(id);
+
+function esc(value){
+ return String(value??'').replace(/[&<>"']/g,c=>({
+ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+ }[c]));
+}
+
+async function getJSON(url){
+ const response=await fetch(url);
+ const data=await response.json();
+ if(!response.ok||data.success===false) throw new Error(data.error||'Request failed');
+ return data;
+}
+
+async function loadAreas(){
+ try{
+  const data=await getJSON(API+'/areas');
+  $('area').innerHTML='<option value="">All cuisines / அனைத்து நாடுகளும்</option>'+
+   data.areas.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+  $('status').textContent='✅ '+data.areas.length+' cooking areas loaded';
+ }catch(e){
+  $('status').textContent='Cuisine error: '+e.message;
+ }
+}
+
+function ingredientsOf(meal){
+ const list=[];
+ for(let i=1;i<=20;i++){
+  const name=meal['strIngredient'+i]?.trim();
+  const measure=meal['strMeasure'+i]?.trim();
+  if(name) list.push({name,measure});
+ }
+ return list;
+}
+
+function classify(meal){
+ const ingredients=ingredientsOf(meal);
+ if(!ingredients.length)return 'unknown';
+ const animal=/chicken|beef|pork|lamb|mutton|fish|salmon|tuna|shrimp|prawn|crab|lobster|meat|bacon|ham|sausage|turkey|duck|goat|anchov|squid|octopus|clam|mussel|oyster|egg/i;
+ return ingredients.some(x=>animal.test(x.name))?'nonveg':'veg';
+}
+
+function visibleMeals(){
+ if(filter==='all')return meals;
+ return meals.filter(m=>classify(m)===filter);
+}
+
+function render(){
+ const list=visibleMeals();
+ $('results').innerHTML=list.map(m=>{
+  const kind=classify(m);
+  const label=kind==='veg'?'🥬 Veg':kind==='nonveg'?'🍗 Non-Veg':'Classification unavailable';
+  return `<article class="recipe">
+   <img src="${esc(m.strMealThumb||'')}" alt="${esc(m.strMeal)}" loading="lazy">
+   <div class="recipe-content">
+    <div class="tag">${label}</div>
+    <h3>${esc(m.strMeal)}</h3>
+    <button onclick="openMeal('${esc(m.idMeal)}')">View Recipe / செய்முறை</button>
+   </div></article>`;
+ }).join('');
+ if(!list.length)$('results').innerHTML='<p>No matching recipes. வேறு தேடலை முயற்சிக்கவும்.</p>';
+}
+
+async function search(){
+ const q=$('query').value.trim();
+ const area=$('area').value;
+ if(!q&&!area){
+  $('status').textContent='ஒரு உணவின் பெயர் அல்லது Cuisine தேர்வு செய்யுங்கள்.';
+  return;
+ }
+ $('status').textContent='⏳ Searching recipes...';
+ $('results').innerHTML='';
+ try{
+  const params=new URLSearchParams();
+  if(q)params.set('q',q);
+  else params.set('area',area);
+  const data=await getJSON(API+'/search?'+params.toString());
+  meals=data.meals||[];
+  render();
+  $('status').textContent='✅ '+data.count+' recipes found • '+(data.source||'TheMealDB');
+ }catch(e){
+  $('status').textContent='Recipe search error: '+e.message;
+ }
+}
+
+async function openMeal(id){
+ $('details').style.display='block';
+ $('detailContent').textContent='Loading recipe...';
+ try{
+  const data=await getJSON(API+'/meal/'+encodeURIComponent(id));
+  const m=data.meal;
+  if(!m)throw new Error('Recipe not found');
+  const ingredients=ingredientsOf(m);
+  const kind=classify(m);
+  $('detailContent').innerHTML=`
+   <img src="${esc(m.strMealThumb||'')}" alt="${esc(m.strMeal)}">
+   <h2>${esc(m.strMeal)}</h2>
+   <p><b>Cuisine:</b> ${esc(m.strArea||'Not specified')} |
+   <b>Category:</b> ${esc(m.strCategory||'Not specified')}</p>
+   <p><b>Food type:</b> ${kind==='veg'?'🥬 Veg':kind==='nonveg'?'🍗 Non-Veg':'Not confirmed'}</p>
+   <h3>🧺 Ingredients / தேவையான பொருட்கள்</h3>
+   <ul>${ingredients.map(x=>`<li>${esc(x.name)} — ${esc(x.measure)}</li>`).join('')}</ul>
+   <h3>👨‍🍳 Cooking Instructions / செய்முறை</h3>
+   <p style="white-space:pre-line;line-height:1.7">${esc(m.strInstructions||'Instructions unavailable')}</p>
+   ${m.strSource?`<p><a href="${esc(m.strSource)}" target="_blank" rel="noopener">Original Recipe Source</a></p>`:''}
+   ${youtubeEmbed(m.strYoutube)}
+   <p class="small">Recipe information provided by TheMealDB.</p>`;
+ }catch(e){
+  $('detailContent').textContent='Recipe error: '+e.message;
+ }
+}
+
+function closeDetails(){$('details').style.display='none'}
+
+$('searchBtn').addEventListener('click',search);
+$('query').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
+$('allBtn').onclick=()=>{filter='all';render()};
+$('vegBtn').onclick=()=>{filter='veg';render()};
+$('nonvegBtn').onclick=()=>{filter='nonveg';render()};
+
+$('langBtn').onclick=()=>{
+ tamil=!tamil;
+ $('subtitle').textContent=tamil?'உலக சமையல் • World Cooking':'World Cooking • உலக சமையல்';
+ $('searchTitle').textContent=tamil?'🌍 உலக உணவுகளைத் தேடுங்கள்':'🌍 Search World Recipes';
+ $('query').placeholder=tamil?'Recipe name / உணவின் பெயர்':'Recipe name';
+ $('searchBtn').textContent=tamil?'🔎 தேடுக / Search':'🔎 Search';
+};
+
+
+function youtubeEmbed(value){
+ if(!value)return '';
+ try{
+  const u=new URL(value);
+  let id='';
+  if(u.hostname==='youtu.be')id=u.pathname.split('/').filter(Boolean)[0]||'';
+  else if(['youtube.com','www.youtube.com','m.youtube.com','youtube-nocookie.com','www.youtube-nocookie.com'].includes(u.hostname)){
+   if(u.pathname==='/watch')id=u.searchParams.get('v')||'';
+   else if(/^\/(embed|shorts)\/[A-Za-z0-9_-]{11}/.test(u.pathname))id=u.pathname.split('/')[2];
+  }
+  if(!/^[A-Za-z0-9_-]{11}$/.test(id))return '';
+  return `<h3>▶ Cooking Video / சமையல் காணொளி</h3>
+   <div style="position:relative;width:100%;padding-top:56.25%;margin:12px 0">
+    <iframe src="https://www.youtube-nocookie.com/embed/${id}"
+     title="Cooking video" loading="lazy"
+     style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:10px"
+     allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture;web-share"
+     referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+   </div>`;
+ }catch{return '';}
+}
+
+function videoStatus(message){
+ $('videoStatus').textContent=message;
+}
+
+function formatVideoSize(bytes){
+ const n=Number(bytes)||0;
+ return n>=1048576?(n/1048576).toFixed(2)+' MB':(n/1024).toFixed(1)+' KB';
+}
+
+async function loadMyVideos(){
+ const box=$('myVideos');
+ videoStatus('⏳ உங்கள் வீடியோக்கள் ஏற்றப்படுகின்றன...');
+ box.innerHTML='';
+ try{
+  const response=await fetch('/api/world-cooking/videos',{
+   credentials:'same-origin',cache:'no-store'
+  });
+  const data=await response.json().catch(()=>({}));
+  if(response.status===401){
+   videoStatus('🔐 முதலில் SASIKUMAR AI Login செய்யுங்கள்.');
+   return;
+  }
+  if(!response.ok||!data.ok)throw new Error(data.message||'Unable to load videos');
+  const videos=data.videos||[];
+  if(!videos.length){
+   videoStatus('இன்னும் MP4 வீடியோக்கள் Upload செய்யப்படவில்லை.');
+   return;
+  }
+  videoStatus('✅ '+videos.length+' வீடியோக்கள் கிடைத்தன.');
+  box.innerHTML=videos.map(v=>{
+   const id=String(v.video_id||'');
+   if(!/^[0-9a-f-]{36}$/i.test(id))return '';
+   const stream='/api/world-cooking/videos/'+encodeURIComponent(id)+'/stream';
+   const download='/api/world-cooking/videos/'+encodeURIComponent(id)+'/download';
+   return `<article class="video-item">
+    <b>${esc(v.file_name||'Cooking video')}</b>
+    <p class="small">${formatVideoSize(v.size_bytes)}</p>
+    <video controls preload="metadata" playsinline src="${stream}"></video>
+    <a href="${download}">⬇️ Download My MP4</a>
+   </article>`;
+  }).join('');
+ }catch(e){
+  videoStatus('❌ '+e.message);
+ }
+}
+
+async function uploadMyVideo(){
+ const file=$('mp4File').files[0];
+ if(!file){
+  videoStatus('முதலில் MP4 வீடியோவைத் தேர்வு செய்யுங்கள்.');
+  return;
+ }
+ if(file.size===0||file.size>50*1024*1024){
+  videoStatus('❌ MP4 அளவு 1 byte முதல் 50 MB வரை இருக்க வேண்டும்.');
+  return;
+ }
+ if(!/\.mp4$/i.test(file.name)){
+  videoStatus('❌ MP4 கோப்பை மட்டும் தேர்வு செய்யுங்கள்.');
+  return;
+ }
+
+ const button=$('uploadVideoBtn');
+ button.disabled=true;
+ button.textContent='⏳ Uploading...';
+ videoStatus('வீடியோ சரிபார்க்கப்படுகிறது...');
+
+ try{
+  const header=new Uint8Array(await file.slice(0,12).arrayBuffer());
+  if(header.length<12||
+     String.fromCharCode(...header.slice(4,8))!=='ftyp'){
+   throw new Error('சரியான MP4 வீடியோ கோப்பு இல்லை.');
+  }
+
+  videoStatus('⏳ Wasabi Private Storage-க்கு Upload ஆகிறது...');
+  const response=await fetch('/api/world-cooking/videos/upload',{
+   method:'POST',
+   credentials:'same-origin',
+   headers:{
+    'Content-Type':'application/octet-stream',
+    'X-File-Name':encodeURIComponent(file.name)
+   },
+   body:file
+  });
+  const data=await response.json().catch(()=>({}));
+  if(response.status===401){
+   throw new Error('Login செய்யுங்கள். உங்கள் Session இல்லை அல்லது காலாவதியாகிவிட்டது.');
+  }
+  if(!response.ok||!data.ok){
+   throw new Error(data.message||'Upload failed.');
+  }
+  $('mp4File').value='';
+  videoStatus('✅ MP4 Upload வெற்றிகரமாக முடிந்தது.');
+  await loadMyVideos();
+ }catch(e){
+  videoStatus('❌ '+e.message);
+ }finally{
+  button.disabled=false;
+  button.textContent='⬆️ Upload MP4 (Max 50 MB)';
+ }
+}
+
+if($('uploadVideoBtn')){
+ $('uploadVideoBtn').addEventListener('click',uploadMyVideo);
+ $('refreshVideosBtn').addEventListener('click',loadMyVideos);
+}
+
+
+loadAreas();
+</script>
+</body>
+</html>
