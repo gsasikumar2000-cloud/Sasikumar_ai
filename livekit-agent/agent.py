@@ -4,8 +4,8 @@ import math
 import re
 import unicodedata
 
-from livekit.agents import Agent, AgentServer, AgentSession, cli
-from livekit.plugins import gnani, groq, sarvam
+from livekit.agents import Agent, AgentServer, AgentSession, cli, llm
+from livekit.plugins import gnani, google, groq, sarvam
 from knowledge import get_shared_knowledge
 from gold_rate import get_live_gold_rates
 
@@ -254,8 +254,12 @@ async def whatsapp_call(ctx):
             use_streaming=True,
             format="verbatim",
         ),
-        llm=groq.LLM(
-            model="openai/gpt-oss-20b",
+        llm=llm.FallbackAdapter(
+            [
+                groq.LLM(model="openai/gpt-oss-20b"),
+                google.LLM(model="gemini-4-neon"),
+            ],
+            sticky=True,
         ),
         tts=gnani.TTS(
             model="timbre-v3.0",
