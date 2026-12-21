@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111827">
+<title>SASIKUMAR AI CODING</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f172a;color:#e5e7eb;font-family:Arial,sans-serif}
+header{padding:20px 14px;text-align:center;background:linear-gradient(135deg,#1d4ed8,#6d28d9)}
+.brand-logo{width:76px;height:76px;border-radius:50%;object-fit:cover;border:3px solid #fff;box-shadow:0 4px 18px #0006;margin-bottom:10px}
+.edit-tools,.file-tools{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0}
+.edit-tools button,.file-tools button{background:#334155;color:#fff;border:1px solid #64748b;border-radius:8px;padding:9px 11px;font-size:12px;font-weight:700}
+#attachmentList{font-size:12px;color:#cbd5e1;margin:8px 0;overflow-wrap:anywhere}
+#attachmentList img{width:54px;height:54px;object-fit:cover;border-radius:8px;margin:5px}
+.hidden-file{display:none}
+header h1{font-size:23px;margin:0 0 7px;font-weight:900}
+header p{font-size:13px;margin:0;color:#e0e7ff}
+.wrap{width:100%;max-width:760px;margin:18px auto;padding:0 12px}
+.panel{background:#1e293b;border:1px solid #334155;border-radius:15px;padding:14px}
+h2{font-size:16px;margin:0 0 12px}
+.starters{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:13px}
+.starters button{background:#334155;color:#e2e8f0;border:1px solid #475569;border-radius:20px;padding:8px 10px;font-size:12px}
+#chat{min-height:180px;max-height:48vh;overflow-y:auto;margin-bottom:12px}
+.msg{padding:12px;margin:9px 0;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+.user{background:#1d4ed8;margin-left:20px}
+.ai{background:#334155;margin-right:12px}
+#question{width:100%;min-height:105px;resize:vertical;background:#0f172a;color:#fff;border:1px solid #64748b;border-radius:10px;padding:12px;font-size:15px}
+.actions{display:flex;gap:9px;margin-top:10px}
+.actions button{flex:1;border:0;border-radius:9px;padding:12px;font-weight:800;font-size:14px}
+#send{background:#2563eb;color:#fff}
+#clear{background:#475569;color:#fff}
+button:disabled{opacity:.55}
+#status{font-size:12px;color:#cbd5e1;margin-top:10px;min-height:18px}
+.note{font-size:12px;color:#94a3b8;line-height:1.6;margin-top:14px}
+footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+<img class="brand-logo" src="/assets/sasikumar-ai-logo.png" alt="SASIKUMAR AI Logo">
+<h1>💻 SASIKUMAR AI CODING</h1>
+<p>AI Coding • Debugging • GitHub • Python • Node.js</p>
+<p style="margin-top:8px">தமிழிலும் English-லும் Coding உதவி</p>
+</header>
+
+<main class="wrap">
+<section class="panel">
+<h2>🚀 உங்கள் Coding கேள்வியைக் கேளுங்கள்</h2>
+
+<div class="starters">
+<button type="button" data-prompt="Explain this code step by step in Tamil:">Code விளக்கம்</button>
+<button type="button" data-prompt="Help me debug this error. Explain the cause and solution:">Debug Error</button>
+<button type="button" data-prompt="Review this code for bugs, security issues and improvements:">Code Review</button>
+<button type="button" data-prompt="Create a simple website using HTML, CSS and JavaScript:">Website உருவாக்க</button>
+</div>
+
+<div id="chat" aria-live="polite">
+<div class="msg ai">வணக்கம்! 👋 உங்கள் Coding கேள்வி, Error அல்லது Code-ஐ இங்கே அனுப்புங்கள். தமிழில் அல்லது English-ல் உதவுகிறேன்.</div>
+</div>
+
+<form id="codingForm">
+<label for="codingCategory">Select Coding Option</label>
+<select id="codingCategory" style="width:100%;padding:12px;margin:8px 0 12px;background:#0f172a;color:white;border:1px solid #64748b;border-radius:10px;font-size:15px">
+<option value="General AI">General AI</option>
+<option value="Python">Python</option>
+<option value="JavaScript">JavaScript</option>
+<option value="HTML">HTML</option>
+<option value="CSS">CSS</option>
+<option value="Node.js">Node.js</option>
+<option value="SQL">SQL</option>
+<option value="GitHub">GitHub</option>
+<option value="Termux">Termux</option>
+<option value="Debugging">Debugging</option>
+<option value="Code Review">Code Review</option>
+</select>
+<textarea id="question" maxlength="12000" required placeholder="உங்கள் Coding கேள்வியை எழுதுங்கள்...&#10;&#10;Example: Node.js API எப்படி உருவாக்குவது?"></textarea>
+
+<div class="edit-tools">
+<button type="button" id="cutText">✂ Cut</button>
+<button type="button" id="copyText">📋 Copy</button>
+<button type="button" id="pasteText">📥 Paste</button>
+<button type="button" id="shareText">↗ Share</button>
+</div>
+
+<div class="file-tools">
+<button type="button" id="cameraButton">📷 Camera</button>
+<button type="button" id="attachButton">📎 Attach</button>
+<button type="button" id="uploadButton">⬆ Upload / Add</button>
+<button type="button" id="closeFiles">✖ Close</button>
+</div>
+
+<input class="hidden-file" id="cameraInput" type="file" accept="image/*" capture="environment">
+<input class="hidden-file" id="attachInput" type="file" multiple accept="image/*,.txt,.js,.mjs,.cjs,.html,.css,.json,.py,.java,.c,.cpp,.h,.sql,.md,.xml,.yml,.yaml,.sh,.log">
+<div id="attachmentList" aria-live="polite"></div>
+
+<div class="actions">
+<button id="send" type="submit">🚀 SEND</button>
+<button id="clear" type="button">CLEAR</button>
+</div>
+<div id="status" role="status"></div>
+</form>
+
+<p class="note">
+இந்த சேவை SASIKUMAR AI-யின் பொதுவான AI API-ஐப் பயன்படுத்துகிறது.
+Code உருவாக்கம், விளக்கம், Debugging மற்றும் வழிகாட்டுதல் வழங்கும்.
+உங்கள் GitHub repository அல்லது சாதனக் கோப்புகளை இது தானாக மாற்றாது.
+Commands அல்லது deployment செய்வதற்கு முன் அவற்றைச் சரிபார்க்கவும்.
+</p>
+</section>
+</main>
+
+<footer>© SASIKUMAR AI CODING</footer>
+
+<script>
+const form = document.getElementById('codingForm');
+const question = document.getElementById('question');
+const categorySelect = document.getElementById('codingCategory');
+const chat = document.getElementById('chat');
+const send = document.getElementById('send');
+const statusBox = document.getElementById('status');
+
+function addMessage(text, type) {
+  const item = document.createElement('div');
+  item.className = 'msg ' + type;
+
+  const content = document.createElement('div');
+  content.textContent = text;
+  item.appendChild(content);
+
+  if (type === 'ai') {
+    const shareButton = document.createElement('button');
+    shareButton.type = 'button';
+    shareButton.textContent = '📤 Share Answer';
+    shareButton.style.cssText =
+      'margin-top:12px;padding:9px 14px;border-radius:8px;cursor:pointer;';
+
+    shareButton.addEventListener('click', async () => {
+      const shareText = 'SASIKUMAR AI CODING - AI Answer\n\n' + text;
+
+      try {
+        if (navigator.share) {
+          await navigator.share({
+            title: 'SASIKUMAR AI CODING Answer',
+            text: shareText
+          });
+          statusBox.textContent = '✅ Share menu திறக்கப்பட்டது.';
+        } else {
+          await copyToClipboard(shareText);
+          statusBox.textContent = '✅ முழு AI பதிலும் Copy செய்யப்பட்டது.';
+        }
+      } catch (error) {
+        if (error.name !== 'AbortError') {
+          statusBox.textContent = 'Share முடியவில்லை: ' + error.message;
+        }
+      }
+    });
+
+    item.appendChild(shareButton);
+  }
+
+  chat.appendChild(item);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+// SK_CODING_UI_TOOLS_V1
+const cameraInput = document.getElementById('cameraInput');
+const attachInput = document.getElementById('attachInput');
+const attachmentList = document.getElementById('attachmentList');
+let selectedFiles = [];
+
+function selectedText() {
+  return question.value.slice(question.selectionStart, question.selectionEnd);
+}
+
+async function copyToClipboard(value) {
+  if (!value) throw new Error('முதலில் text select செய்யுங்கள்.');
+
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return;
+    }
+  } catch (_) {}
+
+  const helper = document.createElement('textarea');
+  helper.value = value;
+  helper.style.position = 'fixed';
+  helper.style.opacity = '0';
+  document.body.appendChild(helper);
+  helper.select();
+  const copied = document.execCommand('copy');
+  helper.remove();
+
+  if (!copied) throw new Error('Copy செய்ய முடியவில்லை. Text-ஐ manually select செய்யுங்கள்.');
+}
+
+document.getElementById('cutText').addEventListener('click', async () => {
+  const value = selectedText();
+  if (!value) return statusBox.textContent = 'Cut செய்ய text select செய்யுங்கள்.';
+  try {
+    await copyToClipboard(value);
+    question.setRangeText('', question.selectionStart, question.selectionEnd, 'start');
+    statusBox.textContent = '✂ Cut முடிந்தது';
+  } catch (e) { statusBox.textContent = e.message; }
+});
+
+document.getElementById('copyText').addEventListener('click', async () => {
+  try {
+    await copyToClipboard(selectedText());
+    statusBox.textContent = '📋 Copy முடிந்தது';
+  } catch (e) { statusBox.textContent = e.message; }
+});
+
+document.getElementById('pasteText').addEventListener('click', async () => {
+  try {
+    if (!navigator.clipboard?.readText) throw new Error('Paste permission கிடைக்கவில்லை.');
+    const value = await navigator.clipboard.readText();
+    question.setRangeText(value, question.selectionStart, question.selectionEnd, 'end');
+    statusBox.textContent = '📥 Paste முடிந்தது';
+    question.focus();
+  } catch (e) { statusBox.textContent = e.message; }
+});
+
+document.getElementById('shareText').addEventListener('click', () => {
+  const value = question.value.trim();
+  if (!value) {
+    statusBox.textContent = 'Share செய்ய text எழுதுங்கள்.';
+    return;
+  }
+
+  const shareText = 'SASIKUMAR AI CODING\n\n' + value;
+  const shareUrl = 'https://wa.me/?text=' + encodeURIComponent(shareText);
+  const shareWindow = window.open(shareUrl, '_blank');
+
+  if (shareWindow) {
+    statusBox.textContent = 'WhatsApp Share திறக்கப்பட்டது.';
+  } else {
+    copyToClipboard(shareText).then(() => {
+      statusBox.textContent = 'WhatsApp திறக்கப்படவில்லை. Share text Copy செய்யப்பட்டது.';
+    }).catch(error => {
+      statusBox.textContent = 'Share முடியவில்லை: ' + error.message;
+    });
+  }
+});
+
+document.getElementById('cameraButton').addEventListener('click', () => cameraInput.click());
+document.getElementById('attachButton').addEventListener('click', () => attachInput.click());
+
+function addSelectedFiles(files) {
+  selectedFiles = [...selectedFiles, ...Array.from(files || [])];
+  renderAttachments();
+}
+
+cameraInput.addEventListener('change', () => {
+  addSelectedFiles(cameraInput.files);
+  cameraInput.value = '';
+});
+
+attachInput.addEventListener('change', () => {
+  addSelectedFiles(attachInput.files);
+  attachInput.value = '';
+});
+
+function renderAttachments() {
+  attachmentList.replaceChildren();
+  selectedFiles.forEach((file, index) => {
+    const line = document.createElement('div');
+    line.textContent = (index + 1) + '. ' + file.name + ' (' + Math.ceil(file.size / 1024) + ' KB)';
+    attachmentList.appendChild(line);
+    if (file.type.startsWith('image/')) {
+      const preview = document.createElement('img');
+      preview.alt = file.name;
+      preview.src = URL.createObjectURL(file);
+      attachmentList.appendChild(preview);
+    }
+  });
+}
+
+document.getElementById('closeFiles').addEventListener('click', () => {
+  selectedFiles = [];
+  attachmentList.replaceChildren();
+  statusBox.textContent = 'Attachments நீக்கப்பட்டன.';
+});
+
+document.getElementById('uploadButton').addEventListener('click', async () => {
+  const textFiles = selectedFiles.filter(file =>
+    /\.(txt|js|mjs|cjs|html|css|json|py|java|c|cpp|h|sql|md|xml|yml|yaml|sh|log)$/i.test(file.name)
+  );
+  const imageFiles = selectedFiles.filter(file => file.type.startsWith('image/'));
+
+  if (!selectedFiles.length) {
+    statusBox.textContent = 'முதலில் Camera அல்லது Attach மூலம் கோப்பைத் தேர்வு செய்யுங்கள்.';
+    return;
+  }
+
+  let total = 0;
+  const blocks = [];
+
+  try {
+    for (const file of textFiles) {
+      if (file.size > 100 * 1024) throw new Error(file.name + ': 100 KB வரம்பை மீறுகிறது.');
+      total += file.size;
+      if (total > 200 * 1024) throw new Error('மொத்த text files அளவு 200 KB-ஐ மீறக்கூடாது.');
+      const content = await file.text();
+      blocks.push('\n\n--- FILE: ' + file.name + ' ---\n' + content + '\n--- END FILE ---');
+    }
+
+    const combined = question.value + blocks.join('');
+    if (combined.length > 12000) throw new Error('கேள்வி மற்றும் கோப்புகள் சேர்ந்து 12000 characters வரம்பை மீறுகிறது.');
+
+    question.value = combined;
+    if (imageFiles.length) {
+      statusBox.textContent = 'Text/code files சேர்க்கப்பட்டன. ' + imageFiles.length + ' படம் preview மட்டும்; AI-க்கு upload செய்யப்படவில்லை.';
+    } else {
+      statusBox.textContent = '⬆ Text/code files கேள்வியில் சேர்க்கப்பட்டன. SEND அழுத்துங்கள்.';
+    }
+    question.focus();
+  } catch (e) {
+    statusBox.textContent = '⚠️ ' + e.message;
+  }
+});
+// END SK_CODING_UI_TOOLS_V1
+
+document.querySelectorAll('[data-prompt]').forEach(button => {
+  button.addEventListener('click', () => {
+    question.value = button.dataset.prompt + '\n\n';
+    question.focus();
+  });
+});
+
+document.getElementById('clear').addEventListener('click', () => {
+  question.value = '';
+  statusBox.textContent = '';
+  chat.innerHTML = '<div class="msg ai">புதிய Coding கேள்வியை அனுப்புங்கள்!</div>';
+});
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const text = question.value.trim();
+  if (!text) {
+    statusBox.textContent = 'கேள்வியை உள்ளிடுங்கள்.';
+    return;
+  }
+
+  addMessage(text, 'user');
+  question.value = '';
+  send.disabled = true;
+  statusBox.textContent = '⏳ AI பதில் தயாராகிறது...';
+
+  const codingPrompt =
+    'You are SASIKUMAR AI CODING, a helpful software development assistant. ' +
+    'Help with programming, debugging, code review, web development, APIs, SQL, GitHub guidance, Termux commands, testing and security. ' +
+    'Respond in the same language used by the user. Explain code clearly. ' +
+    'Never claim to have edited files, accessed repositories, run commands or deployed software unless that actually happened. ' +
+    'For risky commands, explain their effects and recommend a backup first.\n\n' +
+    'Selected coding category: ' + categorySelect.value + '\n' +
+    'Focus your answer on this category when relevant.\n\n' +
+    'User coding question:\n' + text;
+
+  try {
+    const response = await fetch('/api/coding/ask', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        message: codingPrompt,
+        category: categorySelect.value
+      })
+    });
+
+    const data = await response.json();
+    const answer = data.reply || data.answer || data.error || '';
+
+    if (!response.ok && !answer) {
+      throw new Error('HTTP ' + response.status);
+    }
+
+    addMessage(answer || 'பதில் கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.', 'ai');
+    statusBox.textContent = response.ok ? '✅ பதில் கிடைத்தது' : '⚠️ API பதில்';
+  } catch (error) {
+    addMessage('இப்போது பதிலைப் பெற முடியவில்லை. இணைய இணைப்பையும் API சேவையையும் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.', 'ai');
+    statusBox.textContent = '⚠️ ' + error.message;
+  } finally {
+    send.disabled = false;
+    question.focus();
+  }
+});
+</script>
+</body>
+</html>

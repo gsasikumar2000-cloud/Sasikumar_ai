@@ -28,6 +28,7 @@ import { Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 import ExcelJS from 'exceljs';
 import { registerKnowledgeRoutes } from './lib/knowledge-routes.js';
 import { registerWolframRoutes } from './lib/wolfram-routes.js';
+import { registerCodingRoutes } from './lib/coding-routes.js';
 import { registerWorldCookingRoutes } from './lib/world-cooking-routes.js';
 import { registerLiveDataRoutes } from './lib/live-data-engine.js';
 import { searchKnowledge } from './lib/knowledge-base.js';
@@ -305,6 +306,7 @@ registerKnowledgeRoutes(app, jobDbPool, {
 console.log('[Knowledge Base] PostgreSQL + Turso routes registered');
 
 registerWolframRoutes(app);
+registerCodingRoutes(app);
 
 const publicPath = path.join(__dirname,'public');
 const WA_TOKEN = process.env.WHATSAPP_TOKEN || '';
