@@ -1,11 +1,12 @@
 import asyncio
 import logging
 import math
+import os
 import re
 import unicodedata
 
-from livekit.agents import Agent, AgentServer, AgentSession, cli, llm
-from livekit.plugins import gnani, google, groq, sarvam
+from livekit.agents import Agent, AgentServer, AgentSession, cli, llm, stt
+from livekit.plugins import gnani, google, groq, sarvam, openai, silero
 from knowledge import get_shared_knowledge
 from gold_rate import get_live_gold_rates
 
@@ -247,13 +248,33 @@ VOICE STYLE
 async def whatsapp_call(ctx):
     logger.info("Incoming session: %s", AGENT_NAME)
 
+    primary_stt = gnani.STT(
+        language="ta-IN",
+        sample_rate=16000,
+        use_streaming=True,
+        format="verbatim",
+    )
+
+    vaaya_key = os.getenv("VAAYA_API_KEY")
+    if vaaya_key:
+        vaaya_stt = openai.STT(
+            model="whisper-1",
+            language="ta",
+            base_url="https://vaaya.ai/api/llm/v1",
+            api_key=vaaya_key,
+            use_realtime=False,
+        )
+        stt_backend = stt.FallbackAdapter(
+            [primary_stt, vaaya_stt],
+            vad=silero.VAD.load(),
+        )
+        logger.info("STT fallback configured: GNANI -> Vaaya")
+    else:
+        stt_backend = primary_stt
+        logger.warning("VAAYA_API_KEY missing; GNANI only")
+
     session = AgentSession(
-        stt=gnani.STT(
-            language="ta-IN",
-            sample_rate=16000,
-            use_streaming=True,
-            format="verbatim",
-        ),
+        stt=stt_backend,
         llm=llm.FallbackAdapter(
             [
                 groq.LLM(model="openai/gpt-oss-20b"),
