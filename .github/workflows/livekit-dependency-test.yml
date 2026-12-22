@@ -1,0 +1,48 @@
+name: SASIKUMAR AI LiveKit Dependency Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'livekit-agent/requirements.txt'
+      - '.github/workflows/livekit-dependency-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: livekit-agent/requirements.txt
+
+      - name: Show Python and pip versions
+        run: |
+          python --version
+          python -m pip --version
+
+      - name: Install LiveKit dependencies
+        working-directory: livekit-agent
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Verify LiveKit plugin imports
+        working-directory: livekit-agent
+        run: |
+          python -c "from livekit.agents import Agent, AgentSession, stt; from livekit.plugins import gnani, google, groq, sarvam, openai, silero; print('LIVEKIT DEPENDENCY IMPORTS: PASS')"
+
+      - name: Dependency test result
+        run: echo "LIVEKIT LINUX DEPENDENCY TEST PASSED"
