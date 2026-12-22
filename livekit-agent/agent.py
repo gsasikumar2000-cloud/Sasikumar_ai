@@ -257,7 +257,7 @@ async def whatsapp_call(ctx):
         llm=llm.FallbackAdapter(
             [
                 groq.LLM(model="openai/gpt-oss-20b"),
-                google.LLM(model="gemini-4-neon"),
+                google.LLM(model="gemini-4-hydrogen"),
             ],
             sticky=True,
         ),
