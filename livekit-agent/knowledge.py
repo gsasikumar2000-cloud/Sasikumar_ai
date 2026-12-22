@@ -7,7 +7,7 @@ logger = logging.getLogger("sasikumar-knowledge")
 
 
 async def get_shared_knowledge(question: str) -> str:
-    """Fetch website + Turso knowledge through the authenticated backend."""
+    """Fetch live Website + Turso knowledge through the authenticated API."""
     url = os.getenv("SK_KNOWLEDGE_URL", "").strip()
     token = os.getenv("SK_KNOWLEDGE_TOKEN", "").strip()
 
@@ -19,7 +19,7 @@ async def get_shared_knowledge(question: str) -> str:
     if not question:
         return ""
 
-    timeout = aiohttp.ClientTimeout(total=12)
+    timeout = aiohttp.ClientTimeout(total=15)
 
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -28,6 +28,7 @@ async def get_shared_knowledge(question: str) -> str:
                 json={"question": question},
                 headers={"Authorization": f"Bearer {token}"},
             ) as response:
+
                 if response.status != 200:
                     logger.warning(
                         "Knowledge endpoint returned HTTP %s",
@@ -38,11 +39,21 @@ async def get_shared_knowledge(question: str) -> str:
                 data = await response.json(content_type=None)
 
                 if not isinstance(data, dict) or not data.get("ok"):
+                    logger.warning(
+                        "Knowledge API returned an unsuccessful response."
+                    )
                     return ""
 
                 context = data.get("context", "")
-                return str(context)[:2500] if context else ""
+                if not isinstance(context, str) or not context.strip():
+                    logger.info("Knowledge API returned no context.")
+                    return ""
+
+                return context.strip()[:2500]
 
     except Exception as error:
-        logger.warning("Knowledge lookup failed: %s", type(error).__name__)
+        logger.warning(
+            "Knowledge lookup failed: %s",
+            type(error).__name__,
+        )
         return ""
