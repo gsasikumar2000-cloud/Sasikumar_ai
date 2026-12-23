@@ -9900,7 +9900,7 @@ app.post('/api/whatsapp/share',(req,res)=>{
 // SASIKUMAR AI GLOBAL WEB SEARCH API
 
 // SASIKUMAR AI COMMON WEB SEARCH HELPER
-async function skGlobalWebSearch(query) {
+async function skGlobalWebSearch(query, options = {}) {
   const googleUrl = 'https://www.google.com/search?q=' + encodeURIComponent(query);
   const googleFallback = () => ({
     query, provider: 'google', google_url: googleUrl, fallback: true,
@@ -10152,8 +10152,10 @@ async function skGlobalWebSearch(query) {
   const freshCombined = freshnessRequested
     ? combined.filter(item => {
         const published = Date.parse(String(item.publishedAt || ''));
-        return Number.isFinite(published) &&
-          published >= freshCutoff &&
+        if (!Number.isFinite(published)) {
+          return options.includeUndatedFreshnessResults === true;
+        }
+        return published >= freshCutoff &&
           published <= now + (24 * 60 * 60 * 1000);
       })
     : combined;
@@ -14894,6 +14896,106 @@ app.post('/api/agent/knowledge', async (req, res) => {
   });
 });
 // END SK_LIVEKIT_AGENT_KNOWLEDGE_V1
+
+// SK_LIVEKIT_AGENT_LIVE_SEARCH_V1
+let skAgentLiveSearchWindowStartedAt = 0;
+let skAgentLiveSearchRequestCount = 0;
+
+app.post('/api/agent/live-search', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  const expectedToken = String(process.env.SK_KNOWLEDGE_TOKEN || '').trim();
+  const suppliedToken = String(req.get('authorization') || '')
+    .match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || '';
+
+  if (!expectedToken) {
+    return res.status(503).json({
+      ok: false,
+      error: 'Live Search is not configured.'
+    });
+  }
+
+  const expected = Buffer.from(expectedToken, 'utf8');
+  const supplied = Buffer.from(suppliedToken, 'utf8');
+
+  if (
+    !suppliedToken ||
+    supplied.length !== expected.length ||
+    !timingSafeEqual(supplied, expected)
+  ) {
+    return res.status(401).json({
+      ok: false,
+      error: 'Unauthorized.'
+    });
+  }
+
+  const now = Date.now();
+
+  if (now - skAgentLiveSearchWindowStartedAt >= 60000) {
+    skAgentLiveSearchWindowStartedAt = now;
+    skAgentLiveSearchRequestCount = 0;
+  }
+
+  skAgentLiveSearchRequestCount += 1;
+
+  if (skAgentLiveSearchRequestCount > 15) {
+    const retryAfter = Math.max(
+      1,
+      Math.ceil((60000 - (now - skAgentLiveSearchWindowStartedAt)) / 1000)
+    );
+    res.set('Retry-After', String(retryAfter));
+    return res.status(429).json({
+      ok: false,
+      error: 'Too many Live Search requests.'
+    });
+  }
+
+  const query = String(req.body?.query || '').trim().slice(0, 500);
+
+  if (!query) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Search query is required.'
+    });
+  }
+
+  try {
+    const data = await skGlobalWebSearch(query, {
+      includeUndatedFreshnessResults: true
+    });
+
+    const results = (Array.isArray(data.results) ? data.results : [])
+      .slice(0, 5)
+      .map(item => ({
+        title: String(item.title || 'Search result').slice(0, 200),
+        url: String(item.url || '').slice(0, 1000),
+        content: String(item.content || '').slice(0, 1200),
+        publishedAt: String(item.publishedAt || '').slice(0, 100)
+      }));
+
+    return res.json({
+      ok: true,
+      query,
+      provider: String(data.provider || 'unknown'),
+      providers: Array.isArray(data.providers) ? data.providers : [],
+      fetchedAt: new Date().toISOString(),
+      results
+    });
+  } catch (error) {
+    console.error(
+      '[LiveKit Agent Live Search] Failed:',
+      error?.message || 'Unknown error'
+    );
+
+    return res.status(503).json({
+      ok: false,
+      error: 'Live Search temporarily unavailable.'
+    });
+  }
+});
+// END SK_LIVEKIT_AGENT_LIVE_SEARCH_V1
+
+
 
 
 app.post('/api/live-voice/token', auth.requireAuth, async (req, res) => {
