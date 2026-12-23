@@ -160,6 +160,8 @@ KNOWLEDGE REFERENCES
 - Ignore unrelated records.
 - Do not claim that a reference proves something it does not contain.
 - If the reference does not answer the question, say so honestly.
+  - For SASIKUMAR AI company, founder, services and configuration details, use relevant retrieved records as the source of truth.
+  - If no relevant verified record is supplied, do not guess those details.
 
 VOICE STYLE
 - Be friendly and patient.
@@ -185,8 +187,8 @@ VOICE STYLE
             ]
             return
 
-        # Keep only the most recent conversation items.
-        turn_ctx.truncate(max_items=2)
+        # Preserve recent conversation context for follow-up questions.
+        turn_ctx.truncate(max_items=6)
 
         reference_parts = []
         normalized = question.casefold()
@@ -212,7 +214,7 @@ VOICE STYLE
                 if reference:
                     reference_text = str(reference).strip()
                     if reference_text:
-                        reference_parts.append(reference_text[:900])
+                        reference_parts.append(reference_text[:2200])
             except Exception as error:
                 logger.warning(
                     "Shared knowledge lookup failed: %s",
@@ -237,9 +239,9 @@ VOICE STYLE
         if reference_parts:
             new_message.content = [
                 question,
-                "\\n\\n[SASIKUMAR AI REFERENCE MATERIAL]\n",
-                "\\n".join(reference_parts),
-                "\\n[END REFERENCE MATERIAL]",
+                "\n\n[SASIKUMAR AI REFERENCE MATERIAL]\n",
+                "\n".join(reference_parts),
+                "\n[END REFERENCE MATERIAL]",
             ]
 
 
