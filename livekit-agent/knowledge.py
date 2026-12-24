@@ -7,12 +7,21 @@ logger = logging.getLogger("sasikumar-knowledge")
 
 
 async def get_shared_knowledge(question: str) -> str:
-    """Fetch live Website + Turso knowledge through the authenticated API."""
-    url = os.getenv("SK_KNOWLEDGE_URL", "").strip()
+    """Fetch shared knowledge using the authenticated Knowledge Ask API."""
+    knowledge_url = os.getenv("SK_KNOWLEDGE_URL", "").strip()
     token = os.getenv("SK_KNOWLEDGE_TOKEN", "").strip()
 
-    if not url or not token:
+    if not knowledge_url or not token:
         logger.warning("Knowledge endpoint is not configured.")
+        return ""
+
+    url = knowledge_url.rstrip("/")
+    if url.endswith("/api/agent/knowledge"):
+        url = url.rsplit("/api/agent/knowledge", 1)[0] + "/api/knowledge/ask"
+    elif url.endswith("/api/knowledge"):
+        url += "/ask"
+    elif not url.endswith("/api/knowledge/ask"):
+        logger.warning("Unexpected Knowledge API endpoint path.")
         return ""
 
     question = str(question or "").strip()[:1200]
@@ -20,7 +29,6 @@ async def get_shared_knowledge(question: str) -> str:
         return ""
 
     timeout = aiohttp.ClientTimeout(total=15)
-
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(
@@ -28,7 +36,6 @@ async def get_shared_knowledge(question: str) -> str:
                 json={"question": question},
                 headers={"Authorization": f"Bearer {token}"},
             ) as response:
-
                 if response.status != 200:
                     logger.warning(
                         "Knowledge endpoint returned HTTP %s",
@@ -38,24 +45,19 @@ async def get_shared_knowledge(question: str) -> str:
 
                 data = await response.json(content_type=None)
 
-                if not isinstance(data, dict) or not data.get("ok"):
-                    logger.warning(
-                        "Knowledge API returned an unsuccessful response."
-                    )
-                    return ""
+        if not isinstance(data, dict) or data.get("success") is not True:
+            logger.warning("Knowledge API returned an unsuccessful response.")
+            return ""
 
-                context = data.get("context", "")
-                if not isinstance(context, str) or not context.strip():
-                    logger.info("Knowledge API returned no context.")
-                    return ""
+        answer = data.get("answer", "")
+        if not isinstance(answer, str) or not answer.strip():
+            logger.info("Knowledge API returned no answer.")
+            return ""
 
-                return context.strip()[:2500]
+        return answer.strip()[:2500]
 
     except Exception as error:
-        logger.warning(
-            "Knowledge lookup failed: %s",
-            type(error).__name__,
-        )
+        logger.warning("Knowledge lookup failed: %s", type(error).__name__)
         return ""
 
 
@@ -69,11 +71,15 @@ async def get_live_search_results(question: str) -> str:
         return "LIVE WEB SEARCH UNAVAILABLE: Endpoint configuration is missing."
 
     base_url = knowledge_url.rstrip("/")
-    if not base_url.endswith("/knowledge"):
+    if base_url.endswith("/api/agent/knowledge"):
+        live_url = base_url.rsplit("/api/agent/knowledge", 1)[0] + "/api/agent/live-search"
+    elif base_url.endswith("/api/knowledge"):
+        live_url = base_url.rsplit("/api/knowledge", 1)[0] + "/api/agent/live-search"
+    elif base_url.endswith("/api/knowledge/ask"):
+        live_url = base_url.rsplit("/api/knowledge/ask", 1)[0] + "/api/agent/live-search"
+    else:
         logger.warning("Unexpected knowledge endpoint path.")
         return "LIVE WEB SEARCH UNAVAILABLE: Endpoint path could not be resolved."
-
-    live_url = base_url.rsplit("/", 1)[0] + "/agent/live-search"
     question = str(question or "").strip()[:500]
 
     if not question:
