@@ -1,0 +1,15 @@
+{
+  "name": "sasikumar-ai-voice-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^4.22.3",
+    "ws": "^8.18.3"
+  }
+}
