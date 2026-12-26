@@ -4,6 +4,8 @@ import { AccessToken, LiveKitAPI } from 'livekit-server-sdk';
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { InferenceClient } from '@huggingface/inference';
 import express from 'express';
+import { Retell } from 'retell-sdk';
+import { registerRetellRoutes } from './lib/retell-routes.js';
 import pg from 'pg';
 import { createAuthMiddleware, registerAuthRoutes } from './auth-routes.js';
 import { registerVideoEngine } from './ai-video-engine.js';
@@ -281,11 +283,12 @@ async function skSaveConversationTurn(channel, userKey, userMessage, assistantMe
 // END SK_CONVERSATION_MEMORY_V1
 
 
-// SK_WA_RAW_BODY_V1
+// SK_WA_RETELL_RAW_BODY_V2
 app.use(express.json({
   limit:'16mb',
   verify:(req,res,buf)=>{
-    if(String(req.originalUrl || '').split('?')[0] === '/api/whatsapp/webhook') {
+    const route = String(req.originalUrl || '').split('?')[0];
+    if(route === '/api/whatsapp/webhook' || route === '/api/retell/webhook') {
       req.rawBody = Buffer.from(buf);
     }
   }
@@ -6635,6 +6638,81 @@ async function skHandleWhatsAppCallEvent(call, metadata) {
   }
 }
 /* END SK_WHATSAPP_LIVE_CALL_V1 */
+
+
+// SK_RETELL_WEBHOOK_V1
+app.post('/api/retell/webhook', async (req, res) => {
+  try {
+    const apiKey = process.env.RETELL_WEBHOOK_SECRET ||
+      process.env.RETELL_API_KEY || '';
+    const signature = String(req.get('x-retell-signature') || '');
+
+    if (!apiKey || !req.rawBody || !signature) {
+      console.error('[Retell webhook] Missing verification data');
+      return res.sendStatus(401);
+    }
+
+    const verified = await Retell.verify(
+      req.rawBody.toString('utf8'),
+      apiKey,
+      signature
+    );
+
+    if (!verified) {
+      console.error('[Retell webhook] Invalid signature');
+      return res.sendStatus(401);
+    }
+
+    const event = String(req.body?.event || '').toLowerCase();
+    const call = req.body?.call || {};
+    const callId = String(call.call_id || '').trim();
+
+    if (!['call_started', 'call_ended', 'call_analyzed'].includes(event)) {
+      return res.sendStatus(200);
+    }
+
+    if (!callId) {
+      console.error('[Retell webhook] Missing call ID');
+      return res.sendStatus(400);
+    }
+
+    const summary = String(
+      call.call_analysis?.call_summary || ''
+    ).slice(0, 7000);
+
+    const saved = await skWriteUniversalHistory({
+      eventId: 'retell:' + event + ':' + callId,
+      service: 'retell',
+      agentId: call.agent_id || null,
+      source: 'retell',
+      direction: 'event',
+      userKey: skUniversalHistoryUserKey(call.from_number || ''),
+      sessionId: callId,
+      externalId: callId,
+      content: summary || event,
+      status: call.call_status || event,
+      metadata: {
+        event,
+        call_type: call.call_type || null,
+        direction: call.direction || null,
+        duration_ms: call.duration_ms || null,
+        disconnection_reason: call.disconnection_reason || null
+      }
+    });
+
+    if (!saved) {
+      console.error('[Retell webhook] History save failed');
+      return res.sendStatus(503);
+    }
+
+    console.log('[Retell webhook] Event saved:', event);
+    return res.sendStatus(200);
+  } catch (error) {
+    console.error('[Retell webhook] Processing failed:', error.message);
+    return res.sendStatus(500);
+  }
+});
+// END SK_RETELL_WEBHOOK_V1
 
 app.post('/api/whatsapp/webhook',async(req,res)=>{
   try{
@@ -14633,6 +14711,7 @@ registerAuthRoutes(app, jobDbPool, auth);
 registerMartRoutes(app, jobDbPool, auth);
 registerWasabiRoutes(app, jobDbPool, auth);
 registerWorldCookingVideoRoutes(app, jobDbPool, auth);
+registerRetellRoutes(app, auth);
 
 // SK_NASA_ADMIN_SYNC_V1
 let skNasaSyncInProgress = false;
