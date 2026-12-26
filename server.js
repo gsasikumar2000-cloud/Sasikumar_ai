@@ -15214,20 +15214,63 @@ app.post('/api/knowledge/retell-live', async (req, res) => {
 
   const apiKey = String(process.env.RETELL_API_KEY || '').trim();
   const signature = String(req.get('x-retell-signature') || '');
+  const rawBody = req.rawBody;
 
-  if (!apiKey || !signature || !req.rawBody) {
-    return res.status(401).json({ ok: false, error: 'Retell verification data is missing.' });
+  const signatureMatch = /^v=(\d+),d=([0-9a-f]+)$/i.exec(signature);
+  const signatureTimestamp = signatureMatch ? Number(signatureMatch[1]) : null;
+  const timestampAgeMs = signatureTimestamp === null
+    ? null
+    : Date.now() - signatureTimestamp;
+  const digestHexLength = signatureMatch ? signatureMatch[2].length : 0;
+  const signatureFormatValid = Boolean(
+    signatureMatch && digestHexLength === 64
+  );
+  const rawBodyBytes = Buffer.isBuffer(rawBody) ? rawBody.length : 0;
+
+  if (!apiKey || !signature || !rawBody) {
+    console.warn('[Retell Live Diagnostic] Missing verification data', {
+      apiKeyPresent: Boolean(apiKey),
+      signaturePresent: Boolean(signature),
+      rawBodyPresent: Boolean(rawBody),
+      rawBodyBytes
+    });
+    return res.status(401).json({
+      ok: false,
+      error: 'Retell verification data is missing.'
+    });
   }
 
   try {
     const verified = await Retell.verify(
-      req.rawBody.toString('utf8'), apiKey, signature
+      rawBody.toString('utf8'),
+      apiKey,
+      signature
     );
+
     if (!verified) {
-      return res.status(401).json({ ok: false, error: 'Invalid Retell signature.' });
+      console.warn('[Retell Live Diagnostic] Signature rejected', {
+        signatureFormatValid,
+        digestHexLength,
+        timestampAgeMs,
+        timestampWithinFiveMinutes:
+          timestampAgeMs !== null &&
+          Math.abs(timestampAgeMs) <= 300000,
+        rawBodyBytes
+      });
+      return res.status(401).json({
+        ok: false,
+        error: 'Invalid Retell signature.'
+      });
     }
-  } catch {
-    return res.status(401).json({ ok: false, error: 'Retell signature verification failed.' });
+  } catch (error) {
+    console.error('[Retell Live Diagnostic] Verification exception', {
+      errorName: error?.name || 'UnknownError',
+      rawBodyBytes
+    });
+    return res.status(401).json({
+      ok: false,
+      error: 'Retell signature verification failed.'
+    });
   }
 
   const now = Date.now();
