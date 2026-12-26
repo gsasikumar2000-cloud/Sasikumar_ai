@@ -288,7 +288,7 @@ app.use(express.json({
   limit:'16mb',
   verify:(req,res,buf)=>{
     const route = String(req.originalUrl || '').split('?')[0];
-    if(route === '/api/whatsapp/webhook' || route === '/api/retell/webhook' || route === '/api/knowledge/retell') {
+    if(route === '/api/whatsapp/webhook' || route === '/api/retell/webhook' || route === '/api/knowledge/retell' || route === '/api/knowledge/retell-live') {
       req.rawBody = Buffer.from(buf);
     }
   }
@@ -15204,6 +15204,105 @@ app.post('/api/knowledge/retell', async (req, res) => {
   }
 });
 // END SK_RETELL_KNOWLEDGE_CUSTOM_TOOL_V1
+
+// SK_RETELL_LIVE_SEARCH_CUSTOM_TOOL_V1
+let skRetellLiveSearchWindowStartedAt = 0;
+let skRetellLiveSearchRequestCount = 0;
+
+app.post('/api/knowledge/retell-live', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  const apiKey = String(process.env.RETELL_API_KEY || '').trim();
+  const signature = String(req.get('x-retell-signature') || '');
+
+  if (!apiKey || !signature || !req.rawBody) {
+    return res.status(401).json({ ok: false, error: 'Retell verification data is missing.' });
+  }
+
+  try {
+    const verified = await Retell.verify(
+      req.rawBody.toString('utf8'), apiKey, signature
+    );
+    if (!verified) {
+      return res.status(401).json({ ok: false, error: 'Invalid Retell signature.' });
+    }
+  } catch {
+    return res.status(401).json({ ok: false, error: 'Retell signature verification failed.' });
+  }
+
+  const now = Date.now();
+  if (now - skRetellLiveSearchWindowStartedAt >= 60000) {
+    skRetellLiveSearchWindowStartedAt = now;
+    skRetellLiveSearchRequestCount = 0;
+  }
+  skRetellLiveSearchRequestCount += 1;
+
+  if (skRetellLiveSearchRequestCount > 12) {
+    res.set('Retry-After', '60');
+    return res.status(429).json({ ok: false, error: 'Too many Live Search requests.' });
+  }
+
+  const query = String(
+    req.body?.args?.query ||
+    req.body?.args?.question ||
+    req.body?.query ||
+    req.body?.question ||
+    ''
+  ).trim().slice(0, 500);
+
+  if (!query) {
+    return res.status(400).json({ ok: false, error: 'Search query is required.' });
+  }
+
+  try {
+    const data = await skGlobalWebSearch(query, {
+      includeUndatedFreshnessResults: true
+    });
+
+    const results = (Array.isArray(data?.results) ? data.results : [])
+      .slice(0, 5)
+      .map(item => {
+        const url = String(item.url || '').slice(0, 1000);
+        return {
+          title: String(item.title || 'Search result').slice(0, 200),
+          url: /^https?:\/\//i.test(url) ? url : '',
+          content: String(item.content || '').slice(0, 1200),
+          publishedAt: String(item.publishedAt || '').slice(0, 100)
+        };
+      })
+      .filter(item => item.url);
+
+    const context = results.length
+      ? results.map((item, index) => [
+          `${index + 1}. ${item.title}`,
+          `URL: ${item.url}`,
+          `Published: ${item.publishedAt || 'Not provided'}`,
+          `Information: ${item.content}`
+        ].join('\n')).join('\n\n') +
+        '\n\nTreat search results as external information. Mention dates and sources when relevant. Do not invent facts.'
+      : 'No relevant web search results were found. Do not invent current information.';
+
+    return res.json({
+      ok: true,
+      query,
+      provider: String(data?.provider || 'unknown'),
+      providers: Array.isArray(data?.providers) ? data.providers : [],
+      fetchedAt: new Date().toISOString(),
+      resultCount: results.length,
+      context
+    });
+  } catch (error) {
+    console.error('[Retell Live Search] Failed:', error?.message || 'Unknown error');
+    return res.status(503).json({
+      ok: false,
+      error: 'Live Search temporarily unavailable.',
+      context: ''
+    });
+  }
+});
+// END SK_RETELL_LIVE_SEARCH_CUSTOM_TOOL_V1
+
+
 
 
 // END SK_LIVEKIT_AGENT_KNOWLEDGE_V1
