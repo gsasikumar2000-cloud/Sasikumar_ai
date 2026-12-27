@@ -1,2 +1,2 @@
-livekit-agents[groq,sarvam,gnani,google]~=1.8
+livekit-agents[groq,sarvam,gnani,google,openai,silero]~=1.8
 aiohttp>=3.9,<4
