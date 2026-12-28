@@ -5,10 +5,11 @@ import os
 import re
 import unicodedata
 
-from livekit.agents import Agent, AgentServer, AgentSession, cli, llm, stt
+from livekit.agents import Agent, AgentServer, AgentSession, cli, llm, stt, tts
 from livekit.plugins import gnani, google, groq, sarvam, openai, silero
 from knowledge import get_shared_knowledge, get_live_search_results
 from gold_rate import get_live_gold_rates
+from silver_rate import get_live_silver_rate
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("sasikumar-whatsapp-agent")
@@ -19,25 +20,35 @@ server = AgentServer()
 
 
 def needs_live_search(question: str) -> bool:
-    """Identify questions that need current or changing information."""
-    text = str(question or "").casefold()
-
+    """Identify questions requiring current information."""
+    text = unicodedata.normalize("NFC", str(question or "")).casefold()
     patterns = (
-        r"\b(latest|today|current|currently|right now|what.s happening|"
-        r"happening now|recent|breaking|news|weather|forecast|temperature|"
-        r"rain|currency|exchange rate|forex|stock market|share market|"
-        r"market price|live score|sports score|election result|"
-        r"government update|traffic|updates?)\b",
-        r"\b(inn?ikku|innaiku|indraya|ippo|tharpozhudhu|"
-        r"latest news|weather today|current rate)\b",
+        r"\b(latest|today|current|currently|right now|recent|breaking|news|"
+        r"weather|forecast|temperature|rain|currency|exchange rate|forex|"
+        r"stock market|share market|market price|live score|sports score|"
+        r"election result|government update|traffic|updates?|current price|"
+        r"current rate|latest price|latest rate|price today|rate today)\b",
+        r"\b(inn?ikku|innaiku|indraya|ippo|tharpozhudhu|latest news|"
+        r"weather today|current rate|today price|today rate)\b",
         r"(இன்று|இன்றைய|இப்போது|தற்போதைய|சமீபத்திய|நடப்பு|நேரடி|"
         r"வானிலை|மழை|வெப்பநிலை|செய்தி|செய்திகள்|மாற்று விகிதம்|"
         r"பங்கு சந்தை|தேர்தல் முடிவு|நாணய மதிப்பு|இன்றைய நிலவரம்|"
-        r"தற்போதைய நிலவரம்|இப்போது என்ன நடக்கிறது)",
+        r"தற்போதைய நிலவரம்|இப்போது என்ன நடக்கிறது|இன்றைய விலை|"
+        r"தற்போதைய விலை|புதிய அறிவிப்பு|அரசு திட்டம்|வங்கி வட்டி)",
     )
+    return any(re.search(x, text, re.IGNORECASE) for x in patterns)
 
-    return any(re.search(pattern, text, re.IGNORECASE) for pattern in patterns)
 
+def is_silver_rate_question(question: str) -> bool:
+    text = unicodedata.normalize("NFC", str(question or "")).casefold()
+    text = re.sub(r"\s+", " ", text)
+    has_silver = any(x in text for x in ("silver", "வெள்ளி", "velli"))
+    has_rate = any(x in text for x in (
+        "rate", "price", "விலை", "ரேட்", "எவ்வளவு",
+        "இன்று", "இன்றைய", "இப்போது", "கிராம்", "gram",
+        "today", "current", "தற்போதைய",
+    ))
+    return has_silver and has_rate
 
 def is_gold_rate_question(question: str) -> bool:
     text = unicodedata.normalize("NFC", str(question or "")).lower().strip()
@@ -240,9 +251,10 @@ VOICE STYLE
 
         # Live gold rates use their dedicated source.
         gold_question = is_gold_rate_question(question)
+        silver_question = is_silver_rate_question(question)
 
-        # Search shared knowledge for all other meaningful questions.
-        if normalized not in small_talk and not gold_question:
+        # Search shared knowledge for other meaningful questions.
+        if normalized not in small_talk and not gold_question and not silver_question:
             try:
                 reference = await get_shared_knowledge(question)
                 if reference:
@@ -270,8 +282,23 @@ VOICE STYLE
                     type(error).__name__,
                 )
 
-        # Search the web only when the question needs current information.
-        if needs_live_search(question) and not gold_question:
+        elif silver_question:
+            try:
+                live_silver = await get_live_silver_rate()
+                if live_silver:
+                    reference_parts.append(str(live_silver).strip()[:700])
+                else:
+                    reference_parts.append(
+                        "LIVE SILVER RATE UNAVAILABLE. Do not guess a rate."
+                    )
+            except Exception as error:
+                logger.warning("Silver rate lookup failed: %s", type(error).__name__)
+                reference_parts.append(
+                    "LIVE SILVER RATE UNAVAILABLE. Do not guess a rate."
+                )
+
+        # Search the web only when current information is needed.
+        if needs_live_search(question) and not gold_question and not silver_question:
             try:
                 live_reference = await get_live_search_results(question)
                 if live_reference:
@@ -325,6 +352,37 @@ async def whatsapp_call(ctx):
         stt_backend = primary_stt
         logger.warning("VAAYA_API_KEY missing; GNANI only")
 
+    tts_backends = [
+        gnani.TTS(
+            model="timbre-v3.0",
+            voice="Shubham",
+            language="ta-IN",
+            speed=1.0,
+            sample_rate=22050,
+            synthesize_method="websocket",
+        )
+    ]
+
+    if os.getenv("SARVAM_API_KEY"):
+        tts_backends.append(
+            sarvam.TTS(
+                model="bulbul:v3",
+                speaker="aditya",
+                target_language_code="ta-IN",
+                speech_sample_rate=22050,
+                pace=1.0,
+            )
+        )
+        logger.info("TTS fallback configured: GNANI -> SARVAM")
+    else:
+        logger.warning("SARVAM_API_KEY missing; GNANI TTS only")
+
+    tts_backend = tts.FallbackAdapter(
+        tts_backends,
+        max_retry_per_tts=1,
+        sticky=True,
+    )
+
     session = AgentSession(
         stt=stt_backend,
         llm=llm.FallbackAdapter(
@@ -334,14 +392,7 @@ async def whatsapp_call(ctx):
             ],
             sticky=True,
         ),
-        tts=gnani.TTS(
-            model="timbre-v3.0",
-            voice="Shubham",
-            language="ta-IN",
-            speed=1.0,
-            sample_rate=22050,
-            synthesize_method="websocket",
-        ),
+        tts=tts_backend,
     )
 
     reminder_task = None
