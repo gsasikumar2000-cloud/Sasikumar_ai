@@ -10135,9 +10135,9 @@ async function skGlobalWebSearch(query, options = {}) {
       return {
         provider: 'apify-google',
         items: items.map(item => ({
-          title: item.title || 'Search result',
+          title: item.websiteTitle || item.title || 'Search result',
           url: item.url || item.link || '',
-          content: item.description || item.snippet || '',
+          content: item.description || item.snippet || item.text || '',
           published_date: item.date || item.publishedDate || ''
         }))
       };
