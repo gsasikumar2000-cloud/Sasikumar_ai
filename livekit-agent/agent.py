@@ -16,9 +16,53 @@ from livekit.plugins import gnani, google, groq, sarvam, openai, silero
 from knowledge import get_shared_knowledge, get_live_search_results
 from gold_rate import get_live_gold_rates
 from silver_rate import get_live_silver_rate
+from live_data import get_live_data
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("sasikumar-whatsapp-agent")
+
+
+
+def detect_live_data_category(question: str):
+    q = question.casefold()
+
+    if any(x in q for x in (
+        "weather", "forecast", "temperature", "rain",
+        "climate", "வானிலை", "மழை", "வெப்பநிலை",
+        "mazhai", "veppanilai"
+    )):
+        return "weather"
+
+    if any(x in q for x in (
+        "nasa", "asteroid", "astronomy", "solar eclipse",
+        "space science", "moon mission",
+        "விண்கல்", "நிலவு", "விண்வெளி அறிவியல்"
+    )):
+        return "nasa"
+
+    if any(x in q for x in (
+        "rocket launch", "space launch", "launch schedule",
+        "upcoming launch", "ராக்கெட் ஏவுதல்",
+        "விண்வெளி ஏவுதல்"
+    )):
+        return "launches"
+
+    if any(x in q for x in (
+        "government scheme", "govt scheme", "government news",
+        "government announcement", "government update",
+        "அரசு திட்டம்", "அரசு அறிவிப்பு", "அரசு தகவல்",
+        "அரசாங்க திட்டம்"
+    )):
+        return "government"
+
+    if any(x in q for x in (
+        "news", "headlines", "breaking news",
+        "செய்தி", "செய்திகள்", "seithigal"
+    )):
+        return "news"
+
+    return None
+
 
 AGENT_NAME = "sasikumar-whatsapp-agent"
 server = AgentServer()
@@ -345,6 +389,7 @@ VOICE STYLE
         # Live gold rates use their dedicated source.
         gold_question = is_gold_rate_question(question)
         silver_question = is_silver_rate_question(question)
+        live_data_category = detect_live_data_category(question)
 
         # Search shared knowledge for other meaningful questions.
         if normalized not in small_talk and not gold_question and not silver_question:
@@ -390,8 +435,32 @@ VOICE STYLE
                     "LIVE SILVER RATE UNAVAILABLE. Do not guess a rate."
                 )
 
+        # Fetch category-specific live data when requested.
+        if live_data_category and not gold_question and not silver_question:
+            try:
+                live_data_reference = await get_live_data(live_data_category)
+                if live_data_reference:
+                    reference_parts.append(
+                        str(live_data_reference).strip()[:4800]
+                    )
+            except Exception as error:
+                logger.warning(
+                    "Live %s lookup failed: %s",
+                    live_data_category,
+                    type(error).__name__,
+                )
+                reference_parts.append(
+                    f"LIVE {live_data_category.upper()} DATA UNAVAILABLE. "
+                    "Do not guess current information."
+                )
+
         # Search the web only when current information is needed.
-        if needs_live_search(question) and not gold_question and not silver_question:
+        if (
+            needs_live_search(question)
+            and not gold_question
+            and not silver_question
+            and not live_data_category
+        ):
             try:
                 live_reference = await get_live_search_results(question)
                 if live_reference:
