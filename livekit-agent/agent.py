@@ -446,6 +446,10 @@ async def whatsapp_call(ctx):
         logger.warning("VAAYA_API_KEY missing; GNANI only")
 
     tts_backends = [
+        EdgePallaviTTS(),
+    ]
+
+    tts_backends.append(
         gnani.TTS(
             model="timbre-v3.0",
             voice="Shubham",
@@ -454,7 +458,7 @@ async def whatsapp_call(ctx):
             sample_rate=22050,
             synthesize_method="websocket",
         )
-    ]
+    )
 
     if os.getenv("SARVAM_API_KEY"):
         tts_backends.append(
@@ -466,11 +470,9 @@ async def whatsapp_call(ctx):
                 pace=1.0,
             )
         )
-        logger.info("TTS fallback configured: GNANI -> SARVAM -> EDGE PALLAVI")
+        logger.info("TTS fallback configured: EDGE PALLAVI -> GNANI -> SARVAM")
     else:
-        logger.warning("SARVAM_API_KEY missing; GNANI -> EDGE PALLAVI")
-
-    tts_backends.append(EdgePallaviTTS())
+        logger.warning("SARVAM_API_KEY missing; EDGE PALLAVI -> GNANI")
 
     tts_backend = tts.FallbackAdapter(
         tts_backends,
