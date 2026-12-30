@@ -2547,43 +2547,30 @@ app.post('/api/chat', async (req, res) => {
        /bank|banking|gold|loan|account|deposit|interest|வங்கி|கடன்|தங்கம்/i.test(originalSearchQuestion));
     const needsLiveSearch = !imageData && (isCbiBankingQuery || /(?:latest|current|today|now|recent|live|news|weather|gold|silver|price|rate|stock|market|business|election|இன்றைய|தற்போதைய|சமீபத்திய|விலை|செய்தி|வானிலை|தங்கம்|வெள்ளி|பங்கு|சந்தை)/i.test(userMessage));
 
-    if (needsLiveSearch && process.env.TAVILY_API_KEY) {
+    if (needsLiveSearch) {
       try {
-        const searchResponse = await fetch('https://api.tavily.com/search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            api_key: process.env.TAVILY_API_KEY,
-            query: (
-              isCbiBankingQuery
-                ? 'site:centralbank.bank.in ' + originalSearchQuestion
-                : (skIsTamilNaduNewsQuery(originalSearchQuestion)
-                    ? originalSearchQuestion + ' Tamil Nadu Chennai district local news'
-                    : originalSearchQuestion)
-            ).slice(0, 1000),
-            search_depth: 'basic',
-            max_results: 5,
-            include_answer: false
-          }),
-          signal: AbortSignal.timeout(12000)
-        });
+        const searchQuery = (
+          isCbiBankingQuery
+            ? 'site:centralbank.bank.in ' + originalSearchQuestion
+            : (skIsTamilNaduNewsQuery(originalSearchQuestion)
+                ? originalSearchQuestion + ' Tamil Nadu Chennai district local news'
+                : originalSearchQuestion)
+        ).slice(0, 1000);
 
-        if (searchResponse.ok) {
-          const searchData = await searchResponse.json();
-          liveSearchResults = (Array.isArray(searchData.results) ? searchData.results : [])
-            .filter(item => item && typeof item.url === 'string' &&
-              /^https?:\/\//i.test(item.url) &&
-              (!isCbiBankingQuery || /^https?:\/\/(?:www\.)?centralbank\.bank\.in(?:\/|$)/i.test(item.url)))
-            .slice(0, 5)
-            .map(item => ({
-              title: String(item.title || 'Web source').slice(0, 200),
-              url: item.url,
-              content: String(item.content || '').slice(0, 1200),
-            published_date: item.published_date || item.publishedDate || null
-            }));
-        } else {
-          console.warn('SK live search unavailable; HTTP:', searchResponse.status);
-        }
+        // Use configured Tavily + Exa providers with Free-quota flags.
+        const searchData = await skGlobalWebSearch(searchQuery, { includeUndatedFreshnessResults: true });
+        liveSearchProvider = String(searchData?.provider || '');
+        liveSearchResults = (Array.isArray(searchData?.results) ? searchData.results : [])
+          .filter(item => item && typeof item.url === 'string' &&
+            /^https?:\/\//i.test(item.url) &&
+            (!isCbiBankingQuery || /^https?:\/\/(?:www\.)?centralbank\.bank\.in(?:\/|$)/i.test(item.url)))
+          .slice(0, 5)
+          .map(item => ({
+            title: String(item.title || 'Web source').slice(0, 200),
+            url: item.url,
+            content: String(item.content || '').slice(0, 1200),
+            published_date: item.publishedAt || null
+          }));
       } catch (searchError) {
         console.warn('SK live search unavailable:', searchError.message);
       }

@@ -1,2 +1,4 @@
 livekit-agents[groq,sarvam,gnani,google,openai,silero]~=1.8
 aiohttp>=3.9,<4
+edge-tts>=7.4.3,<8
+av>=18,<20
