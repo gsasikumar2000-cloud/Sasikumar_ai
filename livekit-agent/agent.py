@@ -1,4 +1,8 @@
 import asyncio
+import edge_tts
+import av
+import uuid
+import io
 import logging
 import math
 import os
@@ -6,6 +10,8 @@ import re
 import unicodedata
 
 from livekit.agents import Agent, AgentServer, AgentSession, cli, llm, stt, tts
+from livekit.agents.types import APIConnectOptions, DEFAULT_API_CONNECT_OPTIONS
+from livekit.agents._exceptions import APIError
 from livekit.plugins import gnani, google, groq, sarvam, openai, silero
 from knowledge import get_shared_knowledge, get_live_search_results
 from gold_rate import get_live_gold_rates
@@ -16,6 +22,93 @@ logger = logging.getLogger("sasikumar-whatsapp-agent")
 
 AGENT_NAME = "sasikumar-whatsapp-agent"
 server = AgentServer()
+
+
+class EdgePallaviTTS(tts.TTS):
+    """Tamil female Edge TTS fallback."""
+
+    def __init__(self):
+        super().__init__(
+            capabilities=tts.TTSCapabilities(streaming=False),
+            sample_rate=22050,
+            num_channels=1,
+        )
+
+    def synthesize(
+        self,
+        text: str,
+        *,
+        conn_options: APIConnectOptions = DEFAULT_API_CONNECT_OPTIONS,
+    ) -> tts.ChunkedStream:
+        return _EdgePallaviChunkedStream(
+            tts=self,
+            input_text=text,
+            conn_options=conn_options,
+        )
+
+
+class _EdgePallaviChunkedStream(tts.ChunkedStream):
+
+    async def _run(self, output_emitter: tts.AudioEmitter) -> None:
+        try:
+            communicate = edge_tts.Communicate(
+                self.input_text,
+                voice="ta-IN-PallaviNeural",
+            )
+
+            mp3_data = bytearray()
+
+            async for chunk in communicate.stream():
+                if chunk.get("type") == "audio":
+                    mp3_data.extend(chunk["data"])
+
+            if not mp3_data:
+                raise ValueError("Edge TTS returned empty audio")
+
+            pcm_data = bytearray()
+
+            with av.open(io.BytesIO(bytes(mp3_data)), mode="r") as container:
+                if not container.streams.audio:
+                    raise ValueError("No audio stream in Edge TTS output")
+
+                resampler = av.AudioResampler(
+                    format="s16",
+                    layout="mono",
+                    rate=22050,
+                )
+
+                for decoded in container.decode(audio=0):
+                    for frame in resampler.resample(decoded):
+                        pcm_data.extend(frame.to_ndarray().tobytes())
+
+                for frame in resampler.resample(None):
+                    pcm_data.extend(frame.to_ndarray().tobytes())
+
+            if not pcm_data:
+                raise ValueError("MP3 decoding produced no PCM audio")
+
+            output_emitter.initialize(
+                request_id=uuid.uuid4().hex,
+                sample_rate=22050,
+                num_channels=1,
+                mime_type="audio/pcm",
+                stream=False,
+            )
+
+            output_emitter.push(bytes(pcm_data))
+            output_emitter.flush()
+
+            logger.info("Edge TTS completed: ta-IN-PallaviNeural")
+
+        except APIError:
+            raise
+        except Exception as exc:
+            logger.exception("Edge Pallavi TTS failed")
+            raise APIError(
+                f"Edge Pallavi TTS failed: {type(exc).__name__}: {exc}",
+                retryable=False,
+            ) from exc
+
 
 
 
@@ -373,9 +466,11 @@ async def whatsapp_call(ctx):
                 pace=1.0,
             )
         )
-        logger.info("TTS fallback configured: GNANI -> SARVAM")
+        logger.info("TTS fallback configured: GNANI -> SARVAM -> EDGE PALLAVI")
     else:
-        logger.warning("SARVAM_API_KEY missing; GNANI TTS only")
+        logger.warning("SARVAM_API_KEY missing; GNANI -> EDGE PALLAVI")
+
+    tts_backends.append(EdgePallaviTTS())
 
     tts_backend = tts.FallbackAdapter(
         tts_backends,
@@ -387,8 +482,8 @@ async def whatsapp_call(ctx):
         stt=stt_backend,
         llm=llm.FallbackAdapter(
             [
-                groq.LLM(model="openai/gpt-oss-20b"),
                 google.LLM(model="gemini-4-hydrogen"),
+                groq.LLM(model="openai/gpt-oss-20b"),
             ],
             sticky=True,
         ),
