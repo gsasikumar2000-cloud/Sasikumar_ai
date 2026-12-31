@@ -6542,6 +6542,19 @@ const SK_WA_CALL_EVENTS = new Map();
 async function skHandleWhatsAppCallEvent(call, metadata) {
   const callId = String(call?.id || '').trim();
   const event = String(call?.event || '').toLowerCase();
+
+  if (event === 'connect') {
+    const session = call?.session || {};
+    console.log('[WA call] Incoming payload structure', JSON.stringify({
+      callKeys: Object.keys(call || {}).sort(),
+      event,
+      sessionKeys: Object.keys(session).sort(),
+      sdpType: typeof session.sdp,
+      sdpLength: typeof session.sdp === 'string' ? session.sdp.length : 0,
+      metadataKeys: Object.keys(metadata || {}).sort()
+    }));
+  }
+
   if (!callId) return;
 
   const now = Date.now();
@@ -6569,19 +6582,36 @@ async function skHandleWhatsAppCallEvent(call, metadata) {
       const session = call.session || {};
       if (!session.sdp) throw new Error('Call SDP missing');
 
-      // SK_WA_SDP_DIAGNOSTIC_V1 - safe metadata only
+      // SK_WA_SDP_DIAGNOSTIC_V2 - safe structure metadata only
       const sdpText = String(session.sdp);
       const sdpLines = sdpText.split(/\r?\n/);
-      console.log('[WA call] SDP diagnostic', JSON.stringify({
+      const audioStart = sdpLines.findIndex(line => /^m=audio /.test(line));
+      const audioEnd = audioStart >= 0
+        ? sdpLines.findIndex((line, index) => index > audioStart && /^m=/.test(line))
+        : -1;
+      const audioLines = audioStart >= 0
+        ? sdpLines.slice(audioStart, audioEnd >= 0 ? audioEnd : sdpLines.length)
+        : [];
+      const hasLine = (lines, pattern) => lines.some(line => pattern.test(line));
+      console.log('[WA call] SDP structure diagnostic', JSON.stringify({
         type: session.sdp_type || session.type || 'offer',
+        sessionKeys: Object.keys(session).sort(),
         length: sdpText.length,
-        hasIceUfrag: /^a=ice-ufrag:/m.test(sdpText),
-        hasIcePwd: /^a=ice-pwd:/m.test(sdpText),
-        iceLineCount: sdpLines.filter(line =>
-          /^a=ice-(ufrag|pwd):/.test(line)
-        ).length,
-        hasAudioMedia: /^m=audio /m.test(sdpText),
-        hasCandidate: /^a=candidate:/m.test(sdpText)
+        lineCount: sdpLines.length,
+        lineEnding: sdpText.includes('\r\n') ? 'CRLF' : 'LF_OR_MIXED',
+        mediaCount: sdpLines.filter(line => /^m=/.test(line)).length,
+        hasAudioMedia: audioStart >= 0,
+        hasSessionIceUfrag: hasLine(sdpLines.slice(0, audioStart < 0 ? sdpLines.length : audioStart), /^a=ice-ufrag:/),
+        hasSessionIcePwd: hasLine(sdpLines.slice(0, audioStart < 0 ? sdpLines.length : audioStart), /^a=ice-pwd:/),
+        hasAudioIceUfrag: hasLine(audioLines, /^a=ice-ufrag:/),
+        hasAudioIcePwd: hasLine(audioLines, /^a=ice-pwd:/),
+        hasFingerprint: hasLine(sdpLines, /^a=fingerprint:/),
+        hasSetup: hasLine(sdpLines, /^a=setup:/),
+        hasRtcpMux: hasLine(sdpLines, /^a=rtcp-mux$/),
+        hasIceLite: hasLine(sdpLines, /^a=ice-lite$/),
+        hasCandidate: hasLine(sdpLines, /^a=candidate:/),
+        hasConnectionLine: hasLine(sdpLines, /^c=/),
+        hasOriginLine: hasLine(sdpLines, /^o=/)
       }));
 
       const safeId = callId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
