@@ -16,9 +16,53 @@ from livekit.plugins import gnani, google, groq, sarvam, openai, silero
 from knowledge import get_shared_knowledge, get_live_search_results
 from gold_rate import get_live_gold_rates
 from silver_rate import get_live_silver_rate
+from live_data import get_live_data
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("sasikumar-whatsapp-agent")
+
+
+
+def detect_live_data_category(question: str):
+    q = question.casefold()
+
+    if any(x in q for x in (
+        "weather", "forecast", "temperature", "rain",
+        "climate", "வானிலை", "மழை", "வெப்பநிலை",
+        "mazhai", "veppanilai"
+    )):
+        return "weather"
+
+    if any(x in q for x in (
+        "nasa", "asteroid", "astronomy", "solar eclipse",
+        "space science", "moon mission",
+        "விண்கல்", "நிலவு", "விண்வெளி அறிவியல்"
+    )):
+        return "nasa"
+
+    if any(x in q for x in (
+        "rocket launch", "space launch", "launch schedule",
+        "upcoming launch", "ராக்கெட் ஏவுதல்",
+        "விண்வெளி ஏவுதல்"
+    )):
+        return "launches"
+
+    if any(x in q for x in (
+        "government scheme", "govt scheme", "government news",
+        "government announcement", "government update",
+        "அரசு திட்டம்", "அரசு அறிவிப்பு", "அரசு தகவல்",
+        "அரசாங்க திட்டம்"
+    )):
+        return "government"
+
+    if any(x in q for x in (
+        "news", "headlines", "breaking news",
+        "செய்தி", "செய்திகள்", "seithigal"
+    )):
+        return "news"
+
+    return None
+
 
 AGENT_NAME = "sasikumar-whatsapp-agent"
 server = AgentServer()
@@ -345,6 +389,7 @@ VOICE STYLE
         # Live gold rates use their dedicated source.
         gold_question = is_gold_rate_question(question)
         silver_question = is_silver_rate_question(question)
+        live_data_category = detect_live_data_category(question)
 
         # Search shared knowledge for other meaningful questions.
         if normalized not in small_talk and not gold_question and not silver_question:
@@ -390,8 +435,32 @@ VOICE STYLE
                     "LIVE SILVER RATE UNAVAILABLE. Do not guess a rate."
                 )
 
+        # Fetch category-specific live data when requested.
+        if live_data_category and not gold_question and not silver_question:
+            try:
+                live_data_reference = await get_live_data(live_data_category)
+                if live_data_reference:
+                    reference_parts.append(
+                        str(live_data_reference).strip()[:4800]
+                    )
+            except Exception as error:
+                logger.warning(
+                    "Live %s lookup failed: %s",
+                    live_data_category,
+                    type(error).__name__,
+                )
+                reference_parts.append(
+                    f"LIVE {live_data_category.upper()} DATA UNAVAILABLE. "
+                    "Do not guess current information."
+                )
+
         # Search the web only when current information is needed.
-        if needs_live_search(question) and not gold_question and not silver_question:
+        if (
+            needs_live_search(question)
+            and not gold_question
+            and not silver_question
+            and not live_data_category
+        ):
             try:
                 live_reference = await get_live_search_results(question)
                 if live_reference:
@@ -492,150 +561,23 @@ async def whatsapp_call(ctx):
         tts=tts_backend,
     )
 
-    reminder_task = None
-    reminder_speech = None
-    reminder_enabled = False
-    reminder_playing = False
-    user_speaking = False
-    agent_busy = False
-    shutting_down = False
-
-    def cancel_reminder():
-        nonlocal reminder_task, reminder_speech, reminder_playing
-
-        speech = reminder_speech
-        reminder_speech = None
-
-        if speech is not None and not speech.done():
-            try:
-                speech.interrupt()
-            except Exception as error:
-                logger.debug("Reminder audio stop: %s", type(error).__name__)
-
-        task = reminder_task
-        reminder_task = None
-        reminder_playing = False
-
-        if task is not None and not task.done():
-            task.cancel()
-
-    async def reminder_loop():
-        nonlocal reminder_task, reminder_speech, reminder_playing
-
-        current_task = asyncio.current_task()
-        active_speech = None
-
-        try:
-            while not shutting_down:
-                await asyncio.sleep(5)
-
-                if shutting_down or user_speaking or agent_busy:
-                    return
-
-                reminder_playing = True
-                try:
-                    active_speech = session.say(
-                        "எப்படி தங்களுக்கு உதவி செய்யவேண்டும்?",
-                        allow_interruptions=True,
-                        add_to_chat_ctx=False,
-                    )
-                    reminder_speech = active_speech
-
-                    if shutting_down or user_speaking or agent_busy:
-                        active_speech.interrupt()
-                        return
-
-                    await active_speech.wait_for_playout()
-
-                except asyncio.CancelledError:
-                    raise
-                except Exception as error:
-                    logger.warning(
-                        "Silence reminder failed: %s",
-                        type(error).__name__,
-                    )
-                finally:
-                    if reminder_speech is active_speech:
-                        reminder_speech = None
-                    reminder_playing = False
-
-                if user_speaking or agent_busy or shutting_down:
-                    return
-
-        except asyncio.CancelledError:
-            raise
-        finally:
-            if reminder_task is current_task:
-                reminder_task = None
-            if reminder_speech is active_speech:
-                reminder_speech = None
-            reminder_playing = False
-
-    def start_reminder():
-        nonlocal reminder_task
-
-        if shutting_down or not reminder_enabled:
-            return
-        if user_speaking or agent_busy:
-            return
-        if reminder_task is None or reminder_task.done():
-            reminder_task = asyncio.create_task(reminder_loop())
-
-    @session.on("user_state_changed")
-    def on_user_state_changed(ev):
-        nonlocal user_speaking
-
-        if ev.new_state == "speaking":
-            user_speaking = True
-            cancel_reminder()
-            logger.info("Caller speech detected; silence reminder stopped.")
-        else:
-            user_speaking = False
-            start_reminder()
-
-    @session.on("agent_state_changed")
-    def on_agent_state_changed(ev):
-        nonlocal agent_busy
-
-        agent_busy = ev.new_state in ("thinking", "speaking")
-
-        if ev.new_state == "thinking":
-            cancel_reminder()
-        elif ev.new_state == "speaking":
-            if not reminder_playing:
-                cancel_reminder()
-        else:
-            start_reminder()
-
-    @session.on("close")
-    def handle_session_close(*_args):
-        nonlocal shutting_down
-
-        shutting_down = True
-        cancel_reminder()
-        logger.info("Session closed; silence reminder stopped.")
-
-    async def stop_reminder():
-        nonlocal shutting_down
-
-        shutting_down = True
-        cancel_reminder()
-
-    ctx.add_shutdown_callback(stop_reminder)
-
     await session.start(
         room=ctx.room,
         agent=SasikumarAssistant(),
     )
 
     greeting = session.generate_reply(
-        instructions="Greet the caller briefly in natural Tamil."
+        instructions="""Say this greeting exactly, in a natural Tamil and English voice:
+
+வணக்கம்! SASIKUMAR AI-க்கு உங்களை அன்புடன் வரவேற்கிறோம்.
+Hello! Welcome to SASIKUMAR AI.
+நான் உங்கள் AI உதவியாளர். தங்களுக்கு என்ன உதவி வேண்டும்? தமிழிலோ ஆங்கிலத்திலோ பேசலாம்.
+I'm your AI assistant. How may I help you today?
+
+After the greeting, listen to the caller and continue the conversation."""
     )
     await greeting.wait_for_playout()
 
-    reminder_enabled = True
-    start_reminder()
-    logger.info("5-second silence reminder enabled.")
 
 
 if __name__ == "__main__":

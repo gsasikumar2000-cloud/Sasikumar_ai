@@ -31,8 +31,7 @@
     "mammoth": "^1.13.0",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
-    "pgvector": "^0.3.1",
-    "retell-sdk": "^6.2.32"
+    "pgvector": "^0.3.1"
   },
   "overrides": {
     "exceljs": {
