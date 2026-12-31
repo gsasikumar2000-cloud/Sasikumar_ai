@@ -6569,6 +6569,21 @@ async function skHandleWhatsAppCallEvent(call, metadata) {
       const session = call.session || {};
       if (!session.sdp) throw new Error('Call SDP missing');
 
+      // SK_WA_SDP_DIAGNOSTIC_V1 - safe metadata only
+      const sdpText = String(session.sdp);
+      const sdpLines = sdpText.split(/\r?\n/);
+      console.log('[WA call] SDP diagnostic', JSON.stringify({
+        type: session.sdp_type || session.type || 'offer',
+        length: sdpText.length,
+        hasIceUfrag: /^a=ice-ufrag:/m.test(sdpText),
+        hasIcePwd: /^a=ice-pwd:/m.test(sdpText),
+        iceLineCount: sdpLines.filter(line =>
+          /^a=ice-(ufrag|pwd):/.test(line)
+        ).length,
+        hasAudioMedia: /^m=audio /m.test(sdpText),
+        hasCandidate: /^a=candidate:/m.test(sdpText)
+      }));
+
       const safeId = callId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
       if (!safeId) throw new Error('Invalid call ID');
 
