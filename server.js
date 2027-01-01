@@ -6545,12 +6545,23 @@ async function skHandleWhatsAppCallEvent(call, metadata) {
 
   if (event === 'connect') {
     const session = call?.session || {};
+    const sdpAttributeNames = typeof session.sdp === 'string'
+      ? [...new Set(session.sdp.split(/\r?\n/)
+          .filter(line => line.startsWith('a='))
+          .map(line => {
+            const colon = line.indexOf(':');
+            return colon >= 0 ? line.slice(0, colon) : line;
+          }))].sort()
+      : [];
+
     console.log('[WA call] Incoming payload structure', JSON.stringify({
       callKeys: Object.keys(call || {}).sort(),
       event,
+      direction: call?.direction ?? null,
       sessionKeys: Object.keys(session).sort(),
       sdpType: typeof session.sdp,
       sdpLength: typeof session.sdp === 'string' ? session.sdp.length : 0,
+      sdpAttributeNames,
       metadataKeys: Object.keys(metadata || {}).sort()
     }));
   }
