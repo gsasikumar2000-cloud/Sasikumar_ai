@@ -56,7 +56,7 @@ def detect_live_data_category(question: str):
         return "government"
 
     if any(x in q for x in (
-        "news", "headlines", "breaking news",
+        "news", "headlines", "breaking news", "நியூஸ்", "பிரேக்கிங்", "ஹெட்லைன்",
         "செய்தி", "செய்திகள்", "seithigal"
     )):
         return "news"
@@ -172,6 +172,17 @@ def needs_live_search(question: str) -> bool:
         r"பங்கு சந்தை|தேர்தல் முடிவு|நாணய மதிப்பு|இன்றைய நிலவரம்|"
         r"தற்போதைய நிலவரம்|இப்போது என்ன நடக்கிறது|இன்றைய விலை|"
         r"தற்போதைய விலை|புதிய அறிவிப்பு|அரசு திட்டம்|வங்கி வட்டி)",
+        r"(live|லைவ்|நியூஸ்|டுடே|பிரேக்கிங்|ஹெட்லைன்|"
+        r"cricket|football|ipl|match score|live score|விளையாட்டு|கிரிக்கெட்|"
+        r"sensex|nifty|share|stock|crypto|bitcoin|dollar|petrol|diesel|"
+        r"பெட்ரோல்|டீசல்|டாலர்|பங்கு|"
+        r"job|vacancy|recruitment|exam result|admission|வேலைவாய்ப்பு|தேர்வு முடிவு|"
+        r"train|flight|bus timing|traffic|ரயில்|விமானம்|போக்குவரத்து|"
+        r"movie release|cinema|box office|சினிமா|படம் வெளியீடு|"
+        r"agriculture price|mandi price|விவசாய விலை|சந்தை விலை|"
+        r"hospital|health update|disease outbreak|மருத்துவ|நோய் பரவல்|"
+        r"technology launch|new phone|ai update|தொழில்நுட்பம்|"
+        r"world news|india news|tamil nadu news|உலக செய்தி|இந்திய செய்தி)",
     )
     return any(re.search(x, text, re.IGNORECASE) for x in patterns)
 
@@ -199,7 +210,7 @@ def is_gold_rate_question(question: str) -> bool:
     )
     rate_terms = (
         "விலை", "எவ்வளவு", "என்ன", "ரேட்", "rate", "price",
-        "today", "இன்று", "இப்போ", "இப்போது",
+        "today", "live", "latest", "current", "ippo", "இன்று", "இப்போ", "இப்போது",
         "கிராம்", "gram", "per gram",
     )
 
@@ -392,7 +403,7 @@ VOICE STYLE
         live_data_category = detect_live_data_category(question)
 
         # Search shared knowledge for other meaningful questions.
-        if normalized not in small_talk and not gold_question and not silver_question:
+        if (normalized not in small_talk and not gold_question and not silver_question and not live_data_category and not needs_live_search(question)):
             try:
                 reference = await get_shared_knowledge(question)
                 if reference:
@@ -436,30 +447,36 @@ VOICE STYLE
                 )
 
         # Fetch category-specific live data when requested.
+        live_data_unavailable = False
         if live_data_category and not gold_question and not silver_question:
             try:
                 live_data_reference = await get_live_data(live_data_category)
                 if live_data_reference:
-                    reference_parts.append(
-                        str(live_data_reference).strip()[:4800]
-                    )
+                    live_text = str(live_data_reference).strip()
+                    if "UNAVAILABLE" in live_text.upper():
+                        live_data_unavailable = True
+                        logger.warning(
+                            "Live %s data unavailable; web search fallback may run",
+                            live_data_category,
+                        )
+                    else:
+                        reference_parts.append(live_text[:4800])
+                else:
+                    live_data_unavailable = True
             except Exception as error:
+                live_data_unavailable = True
                 logger.warning(
                     "Live %s lookup failed: %s",
                     live_data_category,
                     type(error).__name__,
                 )
-                reference_parts.append(
-                    f"LIVE {live_data_category.upper()} DATA UNAVAILABLE. "
-                    "Do not guess current information."
-                )
 
-        # Search the web only when current information is needed.
+        # Search the web when current information is needed and category data failed.
         if (
             needs_live_search(question)
             and not gold_question
             and not silver_question
-            and not live_data_category
+            and (not live_data_category or live_data_unavailable)
         ):
             try:
                 live_reference = await get_live_search_results(question)
@@ -489,11 +506,17 @@ VOICE STYLE
 async def whatsapp_call(ctx):
     logger.info("Incoming session: %s", AGENT_NAME)
 
-    primary_stt = gnani.STT(
+    gnani_stt = gnani.STT(
         language="ta-IN",
         sample_rate=16000,
         use_streaming=True,
         format="verbatim",
+    )
+
+    sarvam_stt = sarvam.STT(
+        language="unknown",
+        model="saaras:v3",
+        mode="codemix",
     )
 
     vaaya_key = os.getenv("VAAYA_API_KEY")
@@ -506,17 +529,19 @@ async def whatsapp_call(ctx):
             use_realtime=False,
         )
         stt_backend = stt.FallbackAdapter(
-            [primary_stt, vaaya_stt],
+            [gnani_stt, vaaya_stt, sarvam_stt],
             vad=silero.VAD.load(),
         )
-        logger.info("STT fallback configured: GNANI -> Vaaya")
+        logger.info("STT fallback configured: GNANI -> Vaaya -> SARVAM")
     else:
-        stt_backend = primary_stt
-        logger.warning("VAAYA_API_KEY missing; GNANI only")
+        stt_backend = stt.FallbackAdapter(
+            [gnani_stt, sarvam_stt],
+            vad=silero.VAD.load(),
+        )
+        logger.warning("VAAYA_API_KEY missing; GNANI -> SARVAM")
 
-    tts_backends = [
-        EdgePallaviTTS(),
-    ]
+    # Tamil female voice first; GNANI and SARVAM are fallbacks.
+    tts_backends = [EdgePallaviTTS()]
 
     tts_backends.append(
         gnani.TTS(
@@ -539,9 +564,9 @@ async def whatsapp_call(ctx):
                 pace=1.0,
             )
         )
-        logger.info("TTS fallback configured: EDGE PALLAVI -> GNANI -> SARVAM")
+        logger.info("TTS fallback configured: EDGE PALLAVI FEMALE -> GNANI -> SARVAM")
     else:
-        logger.warning("SARVAM_API_KEY missing; EDGE PALLAVI -> GNANI")
+        logger.warning("SARVAM_API_KEY missing; EDGE PALLAVI FEMALE -> GNANI")
 
     tts_backend = tts.FallbackAdapter(
         tts_backends,
@@ -553,8 +578,8 @@ async def whatsapp_call(ctx):
         stt=stt_backend,
         llm=llm.FallbackAdapter(
             [
-                google.LLM(model="gemini-4-hydrogen"),
                 groq.LLM(model="openai/gpt-oss-20b"),
+                google.LLM(model="gemini-4-hydrogen"),
             ],
             sticky=True,
         ),
