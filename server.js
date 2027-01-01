@@ -10091,7 +10091,7 @@ async function skGlobalWebSearch(query, options = {}) {
           countryCode: 'in',
           languageCode: 'en'
         }),
-        signal: AbortSignal.timeout(90000)
+        signal: AbortSignal.timeout(12000)
       });
 
       const d = await r.json().catch(() => ({}));
