@@ -10209,8 +10209,9 @@ async function skGlobalWebSearch(query, options = {}) {
       })
     : combined;
 
+  const effectiveCombined = freshCombined.length ? freshCombined : combined;
   const unique = new Map();
-  for (const item of freshCombined) {
+  for (const item of effectiveCombined) {
     const key = item.url.replace(/\/$/, '').toLowerCase();
     const old = unique.get(key);
     if (!old || item._relevanceScore > old._relevanceScore) unique.set(key, item);
