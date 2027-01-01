@@ -10115,7 +10115,7 @@ async function skGlobalWebSearch(query, options = {}) {
     });
   }
 
-  const settled = await Promise.allSettled(tasks.map(task => task()));
+  const settled = await Promise.allSettled(tasks.map(async (task, i) => { const t0 = Date.now(); try { const v = await task(); console.log('[Global Search] task', i, v.provider, Date.now()-t0, 'ms'); return v; } catch (e) { console.log('[Global Search] task', i, 'FAILED', Date.now()-t0, 'ms', e.message); throw e; } }));
 
   for (const result of settled) {
     if (result.status !== 'fulfilled') {
