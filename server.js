@@ -10006,7 +10006,7 @@ async function skGlobalWebSearch(query, options = {}) {
           max_results: 10,
           include_answer: false
         }),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(6000)
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error('Tavily HTTP ' + r.status);
@@ -10028,7 +10028,7 @@ async function skGlobalWebSearch(query, options = {}) {
           numResults: 10,
           contents: { text: { maxCharacters: 1200 } }
         }),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(6000)
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error('Exa HTTP ' + r.status);
@@ -10052,7 +10052,7 @@ async function skGlobalWebSearch(query, options = {}) {
       });
 
       const r = await fetch('https://serpapi.com/search.json?' + params.toString(), {
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.timeout(5000)
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.error) throw new Error('SerpAPI HTTP ' + r.status);
@@ -10091,7 +10091,7 @@ async function skGlobalWebSearch(query, options = {}) {
           countryCode: 'in',
           languageCode: 'en'
         }),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(6000)
       });
 
       const d = await r.json().catch(() => ({}));
@@ -10141,7 +10141,7 @@ async function skGlobalWebSearch(query, options = {}) {
           'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
           'Accept-Language': 'en-IN,en;q=0.9,ta;q=0.8'
         },
-        signal: AbortSignal.timeout(10000)
+        signal: AbortSignal.timeout(6000)
       });
 
       if (r.ok) {
