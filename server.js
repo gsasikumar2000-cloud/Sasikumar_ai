@@ -11601,6 +11601,7 @@ async function skExecutiveLiveSearch(query) {
   const isFresh = item => {
     if (!freshnessRequested) return true;
     const published = Date.parse(String(item.publishedAt || ''));
+    if (!Number.isFinite(published)) return true;
     return Number.isFinite(published) &&
       published >= freshCutoff &&
       published <= now + (24 * 60 * 60 * 1000);
@@ -11615,7 +11616,7 @@ async function skExecutiveLiveSearch(query) {
       const tavilyPayload = {
         api_key: process.env.TAVILY_API_KEY,
         query,
-        search_depth: newsMode ? 'advanced' : 'basic',
+        search_depth: 'basic',
         max_results: 6
       };
 
