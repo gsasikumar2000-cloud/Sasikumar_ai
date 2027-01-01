@@ -28,7 +28,7 @@ async def get_shared_knowledge(question: str) -> str:
     if not question:
         return ""
 
-    timeout = aiohttp.ClientTimeout(total=15)
+    timeout = aiohttp.ClientTimeout(total=4)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(
@@ -85,7 +85,7 @@ async def get_live_search_results(question: str) -> str:
     if not question:
         return "LIVE WEB SEARCH UNAVAILABLE: Empty search query."
 
-    timeout = aiohttp.ClientTimeout(total=20)
+    timeout = aiohttp.ClientTimeout(total=8)
 
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
