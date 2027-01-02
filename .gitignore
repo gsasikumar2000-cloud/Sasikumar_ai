@@ -9,3 +9,5 @@ nohup.out
 *backup*
 
 /env
+
+node_modules.repair-old/

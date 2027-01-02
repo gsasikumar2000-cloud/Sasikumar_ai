@@ -17,10 +17,12 @@ async def get_shared_knowledge(question: str) -> str:
 
     url = knowledge_url.rstrip("/")
     if url.endswith("/api/agent/knowledge"):
-        url = url.rsplit("/api/agent/knowledge", 1)[0] + "/api/knowledge/ask"
+        pass
+    elif url.endswith("/api/knowledge/ask"):
+        url = url.rsplit("/api/knowledge/ask", 1)[0] + "/api/agent/knowledge"
     elif url.endswith("/api/knowledge"):
-        url += "/ask"
-    elif not url.endswith("/api/knowledge/ask"):
+        url = url.rsplit("/api/knowledge", 1)[0] + "/api/agent/knowledge"
+    else:
         logger.warning("Unexpected Knowledge API endpoint path.")
         return ""
 
@@ -28,7 +30,7 @@ async def get_shared_knowledge(question: str) -> str:
     if not question:
         return ""
 
-    timeout = aiohttp.ClientTimeout(total=4)
+    timeout = aiohttp.ClientTimeout(total=7)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(
@@ -45,16 +47,16 @@ async def get_shared_knowledge(question: str) -> str:
 
                 data = await response.json(content_type=None)
 
-        if not isinstance(data, dict) or data.get("success") is not True:
+        if not isinstance(data, dict) or data.get("ok") is not True:
             logger.warning("Knowledge API returned an unsuccessful response.")
             return ""
 
-        answer = data.get("answer", "")
-        if not isinstance(answer, str) or not answer.strip():
-            logger.info("Knowledge API returned no answer.")
+        context = data.get("context", "")
+        if not isinstance(context, str) or not context.strip():
+            logger.info("Knowledge API returned no context.")
             return ""
 
-        return answer.strip()[:2500]
+        return context.strip()[:2500]
 
     except Exception as error:
         logger.warning("Knowledge lookup failed: %s", type(error).__name__)
@@ -85,7 +87,7 @@ async def get_live_search_results(question: str) -> str:
     if not question:
         return "LIVE WEB SEARCH UNAVAILABLE: Empty search query."
 
-    timeout = aiohttp.ClientTimeout(total=8)
+    timeout = aiohttp.ClientTimeout(total=25)
 
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:

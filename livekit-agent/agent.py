@@ -313,6 +313,16 @@ def calculate_hydrostatic_sg(question: str):
         "SG alone cannot certify gold purity."
     )
 
+
+@llm.function_tool
+async def live_web_search(query: str) -> str:
+    """Search the live web for current, latest, recent or changing information.
+    Use for news, prices, rates, weather, scores, schemes, releases, people,
+    companies, laws, events, or anything unsure is still current.
+    Do not use for gold rate; that has a dedicated source."""
+    logger.info("live_web_search tool: %s", query[:120])
+    return str(await get_live_search_results(query))[:6500]
+
 class SasikumarAssistant(Agent):
     def __init__(self):
         super().__init__(
@@ -385,7 +395,9 @@ VOICE STYLE
 - Be friendly and patient.
 - Avoid long paragraphs and unnecessary repetition.
 - Ask only one question at a time when clarification is needed.
-"""
+- When current info is needed and no LIVE WEB SEARCH RESULTS supplied, call live_web_search tool first.
+""",
+            tools=[live_web_search],
         )
 
     async def on_user_turn_completed(self, turn_ctx, new_message):

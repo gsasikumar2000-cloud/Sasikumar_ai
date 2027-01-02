@@ -52,7 +52,9 @@ function setButtons(active) {
   $('stop').disabled = !active;
   $('mute').disabled = !active;
 }
+let voiceStartAttempt = 0;
 async function stopVoice() {
+  voiceStartAttempt++;
   if (dataChannel) {
     try { dataChannel.close(); } catch {}
     dataChannel = null;
@@ -73,6 +75,8 @@ async function stopVoice() {
   status('Voice session stopped.');
 }
 async function startVoice() {
+  const attempt = ++voiceStartAttempt;
+  if (document.hidden) { await stopVoice(); return; }
   $('start').disabled = true;
   status('Connecting to SASIKUMAR AI...');
   try {
@@ -86,6 +90,7 @@ async function startVoice() {
       throw new Error('Please login to SASIKUMAR AI first.');
     }
     const tokenData = await tokenResponse.json();
+    if (attempt !== voiceStartAttempt || document.hidden) { await stopVoice(); return; }
     if (!tokenResponse.ok || !tokenData.client_secret) {
       throw new Error(tokenData.message || 'Could not get Live Voice access.');
     }
@@ -93,15 +98,18 @@ async function startVoice() {
     micStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation:true, noiseSuppression:true, autoGainControl:true }
     });
+    if (attempt !== voiceStartAttempt || document.hidden) { await stopVoice(); return; }
 
     pc = new RTCPeerConnection();
     pc.ontrack = event => {
+      if (attempt !== voiceStartAttempt || document.hidden) return;
       $('remoteAudio').srcObject = event.streams[0];
       $('remoteAudio').play().catch(() => {});
       status('SASIKUMAR AI is connected. பேசுங்கள்!');
       $('symbol').textContent = '🔊';
     };
     pc.onconnectionstatechange = () => {
+      if (attempt !== voiceStartAttempt || document.hidden) return;
       if (!pc) return;
       if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
         status('Connection lost. Stop செய்து மீண்டும் Start செய்யுங்கள்.');
@@ -112,10 +120,12 @@ async function startVoice() {
     dataChannel = pc.createDataChannel('oai-events');
 
     dataChannel.onopen = () => {
+      if (attempt !== voiceStartAttempt || document.hidden) return;
       status('Connected — தமிழில் அல்லது English-ல் பேசுங்கள்!');
       log('Live Voice connected.');
     };
     dataChannel.onmessage = event => {
+      if (attempt !== voiceStartAttempt || document.hidden) return;
       try {
         const msg = JSON.parse(event.data);
         // SK_LIVE_VOICE_TURSO_KNOWLEDGE_V1
@@ -137,6 +147,7 @@ async function startVoice() {
                 body: JSON.stringify({ question: msg.transcript })
               });
               const knowledgeData = await knowledgeResponse.json().catch(() => ({}));
+              if (attempt !== voiceStartAttempt || document.hidden) return;
               if (knowledgeResponse.ok && knowledgeData.ok) {
                 sharedContext = String(knowledgeData.context || '').slice(0, 6500);
               }
@@ -167,7 +178,9 @@ async function startVoice() {
     };
 
     const offer = await pc.createOffer();
+    if (attempt !== voiceStartAttempt || document.hidden) { await stopVoice(); return; }
     await pc.setLocalDescription(offer);
+    if (attempt !== voiceStartAttempt || document.hidden) { await stopVoice(); return; }
 
     const answerResponse = await fetch('https://api.openai.com/v1/realtime/calls', {
       method: 'POST',
@@ -177,16 +190,20 @@ async function startVoice() {
       },
       body: offer.sdp
     });
+    if (attempt !== voiceStartAttempt || document.hidden) { await stopVoice(); return; }
     if (!answerResponse.ok) {
       const detail = await answerResponse.text();
       throw new Error('Voice connection failed (' + answerResponse.status + '): ' + detail.slice(0,180));
     }
     const answerSdp = await answerResponse.text();
+    if (attempt !== voiceStartAttempt || document.hidden) { await stopVoice(); return; }
     await pc.setRemoteDescription({type:'answer', sdp:answerSdp});
+    if (attempt !== voiceStartAttempt || document.hidden) { await stopVoice(); return; }
 
     setButtons(true);
     status('Connecting audio...');
   } catch (error) {
+    if (attempt !== voiceStartAttempt) return;
     log('Error: ' + error.message);
     status(error.message);
     await stopVoice();
@@ -201,10 +218,16 @@ $('mute').addEventListener('click', () => {
   $('mute').textContent = muted ? '🔊 Unmute' : '🔇 Mute';
   status(muted ? 'Microphone muted.' : 'Microphone active — பேசுங்கள்!');
 });
-window.addEventListener('beforeunload', () => {
-  if (micStream) micStream.getTracks().forEach(track => track.stop());
-  if (pc) pc.close();
-});
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden && (pc || micStream || dataChannel || $('start').disabled)) {
+      log('App/browser background ஆனதால் Live Voice நிறுத்தப்பட்டது.');
+      void stopVoice();
+    }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    void stopVoice();
+  });
 </script>
 </body>
 </html>

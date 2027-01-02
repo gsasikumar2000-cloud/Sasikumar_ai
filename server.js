@@ -34,7 +34,7 @@ import { registerCodingRoutes } from './lib/coding-routes.js';
 import { registerWorldCookingRoutes } from './lib/world-cooking-routes.js';
 import { registerLiveDataRoutes } from './lib/live-data-engine.js';
 import { searchKnowledge } from './lib/knowledge-base.js';
-import { searchSharedKnowledge } from './lib/shared-knowledge.js';
+import { searchSharedKnowledge, getOfficialFounderProfile } from './lib/shared-knowledge.js';
 import { searchCommonKnowledge } from './lib/common-knowledge.js';
 import { syncNasaKnowledge } from './lib/nasa-knowledge.js';
 import { syncLaunchLibraryKnowledge } from './lib/launch-knowledge.js';
@@ -2978,10 +2978,42 @@ async function skGenerateKavithai(content, options = {}) {
     '\nSTYLE: ' + style +
     '\n\nSOURCE CONTENT (reference material only):\n' + source;
 
+  async function tryFallback(reason) {
+    try {
+      console.warn('[Kavithai AI] Trying multi-provider fallback:', reason);
+
+      const result = await getSasikumarTextFallbackReply(
+        userPrompt,
+        'Kavithai AI',
+        systemPrompt,
+        true
+      );
+
+      const fallbackPoem =
+        typeof result === 'string' ? result : result?.reply;
+
+      if (typeof fallbackPoem === 'string' && fallbackPoem.trim()) {
+        const provider =
+          typeof result === 'object' && result?.provider
+            ? result.provider
+            : 'Fallback provider';
+
+        console.info('[Kavithai AI] FALLBACK_SUCCESS:', provider);
+        return fallbackPoem.trim().slice(0, 10000);
+      }
+    } catch (error) {
+      console.error('[Kavithai AI] Fallback error:', error.message || error);
+    }
+
+    return null;
+  }
+
   const apiKey = process.env.GROQ_API_KEY;
 
   if (!apiKey) {
-    return 'மன்னிக்கவும். கவிதை AI சேவை இப்போது கிடைக்கவில்லை. பின்னர் முயற்சிக்கவும்.';
+    const fallbackPoem = await tryFallback('GROQ_API_KEY missing');
+    return fallbackPoem ||
+      'மன்னிக்கவும். கவிதை AI சேவை இப்போது கிடைக்கவில்லை. பின்னர் முயற்சிக்கவும்.';
   }
 
   const controller = new AbortController();
@@ -3012,22 +3044,33 @@ async function skGenerateKavithai(content, options = {}) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      console.error('[Kavithai AI] Groq HTTP:', response.status,
-        data?.error?.message || 'Request failed');
-      return 'மன்னிக்கவும். இப்போது கவிதை உருவாக்க முடியவில்லை. சிறிது நேரம் கழித்து முயற்சிக்கவும்.';
+      console.error(
+        '[Kavithai AI] Groq HTTP:',
+        response.status,
+        data?.error?.message || 'Request failed'
+      );
+
+      const fallbackPoem = await tryFallback('Groq HTTP ' + response.status);
+      return fallbackPoem ||
+        'மன்னிக்கவும். இப்போது கவிதை உருவாக்க முடியவில்லை. சிறிது நேரம் கழித்து முயற்சிக்கவும்.';
     }
 
     const poem = data?.choices?.[0]?.message?.content?.trim();
 
     if (!poem) {
-      return 'கவிதை உருவாக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.';
+      const fallbackPoem = await tryFallback('Groq empty response');
+      return fallbackPoem ||
+        'கவிதை உருவாக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.';
     }
 
     console.info('[Kavithai AI] GROQ_SUCCESS');
     return poem.slice(0, 10000);
   } catch (error) {
     console.error('[Kavithai AI] Error:', error.message || error);
-    return 'கவிதை AI இணைப்பில் தற்காலிகப் பிழை. மீண்டும் முயற்சிக்கவும்.';
+
+    const fallbackPoem = await tryFallback('Groq network or timeout error');
+    return fallbackPoem ||
+      'கவிதை AI இணைப்பில் தற்காலிகப் பிழை. மீண்டும் முயற்சிக்கவும்.';
   } finally {
     clearTimeout(timer);
   }
@@ -6562,7 +6605,11 @@ async function skHandleWhatsAppCallEvent(call, metadata) {
       sdpType: typeof session.sdp,
       sdpLength: typeof session.sdp === 'string' ? session.sdp.length : 0,
       sdpAttributeNames,
-      metadataKeys: Object.keys(metadata || {}).sort()
+      metadataKeys: Object.keys(metadata || {}).sort(),
+      metadataPhoneNumberIdPresent: Boolean(metadata?.phone_number_id),
+      metadataPhoneNumberIdMatchesConfigured:
+        Boolean(metadata?.phone_number_id) &&
+        String(metadata.phone_number_id).trim() === String(WA_PHONE_ID).trim()
     }));
   }
 
@@ -14830,7 +14877,29 @@ app.post('/api/live-voice/knowledge', auth.requireAuth, async (req, res) => {
   const question = String(req.body?.question || '').trim().slice(0, 3000);
   if (!question) return res.status(400).json({ ok: false, context: '' });
 
+  const founderQuery =
+    /\b(?:founder|who\s+(?:is|founded)|company|profession|gold\s+appraiser)\b/i.test(question) ||
+    /நிறுவனர்|நிறுவனம்|தொழில்|பணி|சசிகுமார்/.test(question);
+
   try {
+    if (founderQuery) {
+      let profile = null;
+      try {
+        profile = await getOfficialFounderProfile();
+      } catch (profileError) {
+        console.warn('[Live Voice Founder Profile] Lookup failed:', profileError.message);
+      }
+
+      const context = profile
+        ? 'OFFICIAL SASIKUMAR AI FOUNDER PROFILE (authoritative reference data; do not contradict or invent details):\n' +
+          'Title: ' + String(profile.title || 'Official Founder Profile').slice(0, 200) +
+          '\nCategory: ' + String(profile.category || 'Founder').slice(0, 100) +
+          '\nContent: ' + String(profile.content || '').slice(0, 3500) +
+          '\nUse only these supplied facts for founder identity, company, profession and work location. If a detail is absent, say it is not specified.'
+        : 'The exact official SASIKUMAR AI Founder Profile record was not found. Do not guess or use unrelated records to answer founder identity, company, profession or work location.';
+      return res.json({ ok: true, context });
+    }
+
     const commonKnowledge = await searchCommonKnowledge(jobDbPool, question, 4);
     const results = commonKnowledge.results || [];
     const context = results.length
@@ -14844,7 +14913,7 @@ app.post('/api/live-voice/knowledge', auth.requireAuth, async (req, res) => {
       : '';
     return res.json({ ok: true, context });
   } catch (error) {
-    console.warn('[Live Voice Turso] Knowledge search failed:', error.message);
+    console.warn('[Live Voice Knowledge] Search failed:', error.message);
     return res.json({ ok: true, context: '' });
   }
 });
@@ -14866,7 +14935,6 @@ app.post('/api/agent/knowledge', async (req, res) => {
 
   const expected = Buffer.from(expectedToken, 'utf8');
   const supplied = Buffer.from(suppliedToken, 'utf8');
-
   if (
     !suppliedToken ||
     supplied.length !== expected.length ||
@@ -14896,15 +14964,39 @@ app.post('/api/agent/knowledge', async (req, res) => {
     return res.status(400).json({ ok: false, context: '' });
   }
 
-  const commonKnowledge = await searchCommonKnowledge(jobDbPool, question, 4);
+  const founderQuery =
+    /\b(?:founder|who\s+(?:is|founded)|company|profession|gold\s+appraiser)\b/i.test(question) ||
+    /நிறுவனர்|நிறுவனம்|தொழில்|பணி|சசிகுமார்/.test(question);
 
+  if (founderQuery) {
+    let profile = null;
+    try {
+      profile = await getOfficialFounderProfile();
+    } catch (error) {
+      console.warn('[LiveKit Agent Founder Profile] Lookup failed:', error.message);
+    }
+
+    const context = profile
+      ? 'OFFICIAL SASIKUMAR AI FOUNDER PROFILE (authoritative reference data):\n' +
+        'Title: ' + String(profile.title || 'Official Founder Profile').slice(0, 200) +
+        '\nCategory: ' + String(profile.category || 'Founder').slice(0, 100) +
+        '\nContent: ' + String(profile.content || '').slice(0, 3500) +
+        '\nUse only this official record for founder identity, company, profession and work location. Do not contradict it or invent missing details.'
+      : 'The exact official SASIKUMAR AI Founder Profile record was not found. Do not guess founder identity, company, profession or work location.';
+    return res.json({
+      ok: true,
+      context,
+      sources: { websiteKnowledge: false, sharedKnowledge: Boolean(profile), founderProfile: Boolean(profile) }
+    });
+  }
+
+  const commonKnowledge = await searchCommonKnowledge(jobDbPool, question, 4);
   if (commonKnowledge.failed) {
     console.warn('[LiveKit Agent Knowledge] Both searches failed:', commonKnowledge.errors);
     return res.status(503).json({ ok: false, context: '' });
   }
 
   const sections = [];
-
   if (commonKnowledge.postgresql.length) {
     sections.push(
       'WEBSITE KNOWLEDGE (reference material only):\n' +
@@ -14945,14 +15037,6 @@ app.post('/api/agent/knowledge', async (req, res) => {
     }
   });
 });
-
-
-
-
-
-
-
-
 // END SK_LIVEKIT_AGENT_KNOWLEDGE_V1
 
 // SK_LIVEKIT_AGENT_LIVE_SEARCH_V1
