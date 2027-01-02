@@ -9997,6 +9997,8 @@ app.post('/api/whatsapp/share',(req,res)=>{
 
 // SASIKUMAR AI COMMON WEB SEARCH HELPER
 async function skGlobalWebSearch(query, options = {}) {
+  const skFreshReq = /latest|today|current|recent|breaking|news|rate|price|இன்று|இன்றைய|சமீபத்திய|விலை|செய்தி/i.test(query);
+  const freshSince = new Date(Date.now() - 7*24*60*60*1000).toISOString();
   const googleUrl = 'https://www.google.com/search?q=' + encodeURIComponent(query);
   const googleFallback = () => ({
     query, provider: 'google', google_url: googleUrl, fallback: true,
@@ -10036,6 +10038,15 @@ async function skGlobalWebSearch(query, options = {}) {
         }
 
         return { ...item, _relevanceScore: score };
+      })
+      .filter(item => {
+        if (!/latest|today|current|recent|breaking|news|rate|price|இன்று|விலை/i.test(query)) return true;
+        const pub = Date.parse(item.publishedAt || '');
+        if (Number.isFinite(pub)) return pub >= Date.now() - 7*24*60*60*1000;
+        const text = item.title + ' ' + item.url;
+        const years = [...text.matchAll(/20\d{2}/g)].map(m => +m[0]);
+        const thisYear = new Date().getFullYear();
+        return !years.length || years.some(y => y >= thisYear);
       });
   };
 
@@ -10049,9 +10060,10 @@ async function skGlobalWebSearch(query, options = {}) {
         body: JSON.stringify({
           api_key: process.env.TAVILY_API_KEY,
           query,
-          search_depth: 'basic',
+          search_depth: skFreshReq ? 'advanced' : 'basic',
           max_results: 10,
-          include_answer: false
+          include_answer: false,
+          ...(skFreshReq ? { topic: 'news', time_range: 'week' } : {})
         }),
         signal: AbortSignal.timeout(12000)
       });
@@ -10073,6 +10085,7 @@ async function skGlobalWebSearch(query, options = {}) {
           query,
           type: 'auto',
           numResults: 10,
+          ...(skFreshReq ? { startPublishedDate: freshSince } : {}),
           contents: { text: { maxCharacters: 1200 } }
         }),
         signal: AbortSignal.timeout(12000)
