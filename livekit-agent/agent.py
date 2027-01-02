@@ -64,6 +64,31 @@ def detect_live_data_category(question: str):
     return None
 
 
+def detect_live_data_topic(question: str):
+    q = question.casefold()
+
+    if any(x in q for x in (
+        "tamil news", "news in tamil", "tamil nadu news",
+        "தமிழ் செய்தி", "தமிழ்நாடு செய்தி", "தமிழக செய்தி",
+        "தமிழ் நியூஸ்", "தமிழக செய்திகள்"
+    )):
+        return "tamil-nadu"
+
+    if any(x in q for x in (
+        "india news", "indian news", "news in india",
+        "இந்திய செய்தி", "இந்தியா செய்திகள்"
+    )):
+        return "india"
+
+    if any(x in q for x in (
+        "world news", "international news", "global news",
+        "உலக செய்தி", "உலக செய்திகள்"
+    )):
+        return "world"
+
+    return "world"
+
+
 AGENT_NAME = "sasikumar-whatsapp-agent"
 server = AgentServer()
 
@@ -450,7 +475,15 @@ VOICE STYLE
         live_data_unavailable = False
         if live_data_category and not gold_question and not silver_question:
             try:
-                live_data_reference = await get_live_data(live_data_category)
+                live_data_topic = (
+                    detect_live_data_topic(question)
+                    if live_data_category == "news"
+                    else ""
+                )
+                live_data_reference = await get_live_data(
+                    live_data_category,
+                    topic=live_data_topic
+                )
                 if live_data_reference:
                     live_text = str(live_data_reference).strip()
                     if "UNAVAILABLE" in live_text.upper():
